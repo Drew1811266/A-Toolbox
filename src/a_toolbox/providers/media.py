@@ -3,7 +3,6 @@
 import json
 import re
 import subprocess
-import wave
 from fractions import Fraction
 
 from a_toolbox.contracts import Product, ToolError
@@ -89,21 +88,43 @@ def cut_audio(exe, source, out, args, ctx, options, streams):
             str(out),
         ]
     )
-    with wave.open(str(out), "rb") as wav:
-        count = wav.getnframes()
-        if count != last - first:
-            raise ToolError(
-                "invalid_range",
-                "The requested interval extends past the end of the recording.",
-            )
-        if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (
-            rate,
-            channels,
-            2,
-        ):
-            raise ToolError(
-                "invalid_output", "The WAV properties do not match the source."
-            )
+    # FFmpeg uses extensible WAV headers for high sample rates. ffprobe handles
+    # both those files and classic PCM WAV on all supported Python versions.
+    listing = execute(
+        [
+            ctx.engines["ffprobe"],
+            "-v",
+            "error",
+            "-f",
+            "wav",
+            "-protocol_whitelist",
+            "file",
+            "-show_entries",
+            "stream=codec_name,sample_rate,channels,duration_ts,time_base",
+            "-of",
+            "json",
+            str(out),
+        ]
+    )
+    verified = json.loads(listing).get("streams", [])
+    if len(verified) != 1:
+        raise ToolError(
+            "invalid_output", "The generated WAV must contain one audio stream."
+        )
+    audio = verified[0]
+    if (audio.get("codec_name"), audio.get("sample_rate"), audio.get("channels")) != (
+        "pcm_s16le",
+        str(rate),
+        channels,
+    ):
+        raise ToolError("invalid_output", "The WAV properties do not match the source.")
+    count = last - first
+    measured = int(audio.get("duration_ts", 0)) * Fraction(audio["time_base"]) * rate
+    if measured != count:
+        raise ToolError(
+            "invalid_range",
+            "The requested interval extends past the end of the recording.",
+        )
     return {
         "sample_rate_hz": rate,
         "channels": channels,

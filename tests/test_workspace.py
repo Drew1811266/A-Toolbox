@@ -11,16 +11,20 @@ def test_handoff_repeats_and_failures(tmp_path):
     root = Workspace(tmp_path)
     original = tmp_path / "访谈 photo.png"
     original.write_bytes(b"source")
+    other = tmp_path / "second" / original.name
+    other.parent.mkdir()
+    other.write_bytes(b"second source")
     results = []
-    for _ in range(2):
-        with root.job(original.name, max_input=100) as job:
-            assert job.source.read_bytes() == b"source"
+    for source in (original, other, original):
+        with root.job(source.relative_to(tmp_path).as_posix(), max_input=100) as job:
+            assert job.source.read_bytes() == source.read_bytes()
             output = job.output_dir / original.name
             output.write_bytes(b"verified")
             results.append(job.publish(output, 100))
-    assert results[0] != results[1]
+    assert len(set(results)) == 3
     assert Workspace(tmp_path).source_path(results[0]).read_bytes() == b"verified"
     assert original.read_bytes() == b"source"
+    assert other.read_bytes() == b"second source"
     with pytest.raises(RuntimeError), root.job(original.name, max_input=100) as job:
         (job.output_dir / "partial.png").write_bytes(b"partial")
         raise RuntimeError("interrupted")

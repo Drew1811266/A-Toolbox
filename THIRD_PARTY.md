@@ -10,7 +10,7 @@ The Python package declares its dependencies and includes the task catalog. Inst
 | AnyIO | Cancellation and worker cleanup. [Upstream license](https://github.com/agronholm/anyio/blob/master/LICENSE) |
 | jsonschema | Tool parameter validation. [Upstream license](https://github.com/python-jsonschema/jsonschema/blob/main/COPYING) |
 | filelock | Workspace job locks. [Upstream license](https://github.com/tox-dev/filelock/blob/main/LICENSE) |
-| pywin32 | Windows process containment. [Upstream license](https://github.com/mhammond/pywin32/blob/main/Pythonwin/License.txt) |
+| pywin32 | Windows process containment. The wheel includes several component licenses. [Upstream license inventory](https://github.com/mhammond/pywin32#licenses) |
 | Pillow | Optional image processing. [Upstream license](https://pillow.readthedocs.io/en/stable/about.html#license) |
 | pypdf and defusedxml | Optional PDF validation and office-package parsing. [pypdf license](https://github.com/py-pdf/pypdf/blob/main/LICENSE) and [defusedxml license](https://github.com/tiran/defusedxml/blob/main/LICENSE) |
 | FFmpeg and ffprobe | Separately installed media tools. License terms depend on the selected build. [FFmpeg legal information](https://ffmpeg.org/legal.html) |

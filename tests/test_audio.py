@@ -8,6 +8,29 @@ from conftest import invoke
 from a_toolbox.contracts import ToolError
 
 
+def test_high_rate_pcm_export(service):
+    source = service.workspace.root / "high-rate.wav"
+    with wave.open(str(source), "wb") as wav:
+        wav.setparams((1, 2, 96000, 0, "NONE", "not compressed"))
+        wav.writeframes(b"\x01\x00" * 96000)
+    result = invoke(service, "audio_trim", path=source.name, start_ms=250, end_ms=500)
+    assert result["properties"]["sample_rate_hz"] == 96000
+    assert result["properties"]["samples_per_channel"] == 24000
+    decoded = subprocess.check_output(
+        [
+            service.registry.engines["ffmpeg"],
+            "-v",
+            "error",
+            "-i",
+            str(service.workspace.root / result["output"]["path"]),
+            "-f",
+            "s16le",
+            "-",
+        ]
+    )
+    assert decoded == b"\x01\x00" * 24000
+
+
 @pytest.mark.parametrize("name", ["interview.wav", "interview.mp3"])
 def test_sample_accurate_excerpt(service, name):
     r = invoke(service, "audio_trim", path=name, start_ms=5000, end_ms=15000)

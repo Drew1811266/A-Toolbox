@@ -1,3 +1,4 @@
+import asyncio
 import errno
 from contextlib import ExitStack
 from pathlib import Path
@@ -56,7 +57,12 @@ class Runtime:
                     "unsupported_format", f"Accepted files: {row.task.input_label}."
                 )
             suffix, mime_type = row.task.formats[ext]
-            with self.workspace.job(arguments["path"], limits.max_input_bytes) as job:
+            async with (
+                asyncio.timeout(limits.timeout_seconds),
+                self.workspace.prepare(
+                    arguments["path"], limits.max_input_bytes
+                ) as job,
+            ):
                 candidate = job.output_dir / ("result." + suffix)
                 payload = {
                     "handler": row.provider.handler,
@@ -101,6 +107,10 @@ class Runtime:
                     "properties": product.properties,
                     "engine": {"name": product.engine, "version": product.version},
                 }
+        except TimeoutError as exc:
+            raise ToolError(
+                "timeout", "The export exceeded its time limit.", "Try a smaller input."
+            ) from exc
         except OSError as exc:
             code = (
                 "insufficient_space"

@@ -57,7 +57,9 @@ uv pip install --no-deps ./examples/text-stats
 uv run --no-sync a-toolbox tasks
 ```
 
-Interface major 1 uses the `a_toolbox.providers` Python entry-point group. The entry point names a packaged JSON descriptor containing operation IDs, display fields, input schemas, format mappings and a handler. On a call, the worker passes the operation, source snapshot, output path, validated parameters and limits to the trusted handler. The handler writes and reopens its candidate and returns a `Product`. The runtime owns publication. [Descriptor](examples/text-stats/a_toolbox_text_stats/provider.json) · [Handler](examples/text-stats/a_toolbox_text_stats/__init__.py) · [Runtime contract](src/a_toolbox/contracts.py)
+Interface major 1 uses the `a_toolbox.providers` Python entry-point group. The entry point names a packaged JSON descriptor containing operation IDs, display fields, input schemas, format mappings and a handler. A provider can list executable names in `required_engines`. The operator can supply paths in `[engines]`, and the worker receives the resolved paths in `context.engines`. The registry checks required engines and imports enabled handlers in a separate process.
+
+On a call, the worker passes the operation, source snapshot, output path, validated parameters and limits to the trusted handler. The handler writes and reopens its candidate and returns a `Product`. The runtime owns publication. [Descriptor](examples/text-stats/a_toolbox_text_stats/provider.json) · [Handler](examples/text-stats/a_toolbox_text_stats/__init__.py) · [Runtime contract](src/a_toolbox/contracts.py)
 
 ## Run the checks
 

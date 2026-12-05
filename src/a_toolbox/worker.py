@@ -14,9 +14,16 @@ from pathlib import Path
 from .contracts import Product, ToolError, WorkerContext
 
 
-def perform(payload):
-    module, func = payload["handler"].split(":")
+def load_handler(name):
+    module, func = name.split(":")
     handler = getattr(importlib.import_module(module), func)
+    if not callable(handler):
+        raise TypeError("The registered handler must be callable.")
+    return handler
+
+
+def perform(payload):
+    handler = load_handler(payload["handler"])
     result = handler(
         payload["operation"],
         Path(payload["source"]),
@@ -177,4 +184,10 @@ async def supervise(payload, folder, timeout, max_output):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--check-handler":
+        try:
+            load_handler(sys.argv[2])
+        except ImportError:
+            raise SystemExit(2) from None
+        raise SystemExit(0)
     main()

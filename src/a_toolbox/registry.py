@@ -3,6 +3,7 @@
 import json
 import re
 import subprocess
+import sys
 import tempfile
 from collections import Counter
 from dataclasses import dataclass, field
@@ -12,7 +13,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
-from .config import Settings
+from .config import ENGINE_NAME, Settings
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,95}\Z")
 EXTENSION = re.compile(r"[a-z0-9]{1,12}\Z")
@@ -53,6 +54,7 @@ class Provider:
     handler: str
     tasks: list[Task]
     api_major: int = 1
+    required_engines: tuple[str, ...] = ()
 
 
 @dataclass
@@ -190,7 +192,12 @@ def read_extension(ep) -> Provider:
             Draft202012Validator.check_schema(task.input_schema)
         except SchemaError as exc:
             raise ValueError(f"Invalid schema for {task.name}: {exc.message}") from exc
-    return Provider(ep.name, data["handler"], tasks, data["api_major"])
+    engines = data.get("required_engines", [])
+    if not isinstance(engines, list) or not all(
+        isinstance(e, str) and ENGINE_NAME.fullmatch(e) for e in engines
+    ):
+        raise ValueError("Invalid required engine name.")
+    return Provider(ep.name, data["handler"], tasks, data["api_major"], tuple(engines))
 
 
 def probe(executable: str, *args: str) -> str:
@@ -204,6 +211,27 @@ def probe(executable: str, *args: str) -> str:
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     return result.stdout.decode("utf-8", "replace")
+
+
+def check_handler(provider):
+    """Import enabled handlers in the same interpreter and isolation as an export."""
+    check = subprocess.run(
+        [sys.executable, "-m", "a_toolbox.worker", "--check-handler", provider.handler],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=8,
+        check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if check.returncode == 2:
+        return (
+            "Needs setup",
+            f"Install or repair the Python dependencies for {provider.id}.",
+        )
+    if check.returncode:
+        return "Unavailable", f"Check the installed {provider.id} handler."
+    return None
 
 
 class Registry:
@@ -244,8 +272,16 @@ class Registry:
             states = {}
             if p.id in settings.enabled and ids[p.id] == 1 and p.api_major == 1:
                 try:
-                    states = self._check(p.id, settings)
-                except (OSError, subprocess.SubprocessError, ValueError) as exc:
+                    states = self._check(p, settings)
+                    unchecked = [t.name for t in p.tasks if t.name not in states]
+                    if unchecked and (failure := check_handler(p)):
+                        states.update(dict.fromkeys(unchecked, failure))
+                except (
+                    OSError,
+                    subprocess.SubprocessError,
+                    ValueError,
+                    ImportError,
+                ) as exc:
                     states = {
                         t.name: (
                             "Unavailable",
@@ -275,14 +311,21 @@ class Registry:
                 self.rows.append(Row(p, task, state, hint))
         self.ready = {row.task.name: row for row in self.rows if row.state == "Ready"}
 
-    def _check(self, provider: str, settings: Settings):
+    def _check(self, declaration: Provider, settings: Settings):
+        provider = declaration.id
+
         def missing(names, hint):
             return {name: ("Needs setup", hint) for name in names}
 
         if provider == "image":
             if util.find_spec("PIL") is None:
                 return missing(["image_resize"], "Install the image extra for Pillow.")
-            self.versions["Pillow"] = metadata.version("Pillow")
+            try:
+                self.versions["Pillow"] = metadata.version("Pillow")
+            except metadata.PackageNotFoundError:
+                return missing(
+                    ["image_resize"], "Repair the image extra to reinstall Pillow."
+                )
         elif provider == "documents":
             if not all(util.find_spec(m) for m in ("pypdf", "defusedxml")):
                 return missing(["document_to_pdf"], "Install the documents extra.")
@@ -299,12 +342,13 @@ class Registry:
                     "--headless",
                     "--version",
                 ).strip()
-            if not version.startswith("LibreOffice"):
+            parts = version.split()
+            if len(parts) < 2 or parts[0] != "LibreOffice":
                 return missing(
                     ["document_to_pdf"], "Configure a LibreOffice Writer executable."
                 )
             self.engines["soffice"] = exe
-            self.versions["LibreOffice"] = version.split()[1]
+            self.versions["LibreOffice"] = parts[1]
         elif provider == "media":
             for name in ("ffmpeg", "ffprobe"):
                 exe = settings.executable(name)
@@ -367,6 +411,13 @@ class Registry:
                     )
                 )
             return states
+        else:
+            tasks = [task.name for task in declaration.tasks]
+            for engine in declaration.required_engines:
+                executable = settings.executable(engine)
+                if not executable:
+                    return missing(tasks, f"Install {engine} or set engines.{engine}.")
+                self.engines[engine] = executable
         return {}
 
     def status(self):

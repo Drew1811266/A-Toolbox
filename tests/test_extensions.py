@@ -51,3 +51,30 @@ def test_extension_metadata_and_schema_failures(settings, tmp_path, monkeypatch)
     (base / "bad.json").write_text(json.dumps(bad))
     conflict = Registry(replace(opts, enabled=frozenset({"text_stats", "broken"})))
     assert not conflict.ready and "Conflicting tool name" in render(conflict)
+
+    descriptor["required_engines"] = ["text_engine"]
+    valid.write_text(json.dumps(descriptor))
+    missing_engine = Registry(opts)
+    assert "text_count" not in missing_engine.ready
+    assert "text_engine" in render(missing_engine)
+    cfg = tmp_path / "operator.toml"
+    from a_toolbox.config import Settings
+
+    cfg.write_text(
+        'enabled=["text_stats"]\n[engines]\ntext_engine=' + json.dumps(sys.executable)
+    )
+    provisioned = Registry(Settings.load(tmp_path, cfg))
+    assert (
+        "text_count" in provisioned.ready
+        and provisioned.engines["text_engine"] == sys.executable
+    )
+    descriptor["handler"] = "a_toolbox_text_stats:absent_function"
+    valid.write_text(json.dumps(descriptor))
+    broken_handler = Registry(Settings.load(tmp_path, cfg))
+    assert "text_count" not in broken_handler.ready
+    assert "handler" in render(broken_handler).lower()
+    descriptor["api_major"] = 99
+    valid.write_text(json.dumps(descriptor))
+    incompatible = Registry(replace(opts, enabled=frozenset({"text_stats", "image"})))
+    assert set(incompatible.ready) == {"image_resize"}
+    assert "interface major 1" in render(incompatible)

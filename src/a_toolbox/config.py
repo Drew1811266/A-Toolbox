@@ -2,10 +2,13 @@
 
 import math
 import os
+import re
 import shutil
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
+
+ENGINE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,95}\Z")
 
 
 @dataclass(frozen=True)
@@ -45,7 +48,7 @@ class Settings:
         engines = {}
         for name, value in data.get("engines", {}).items():
             if (
-                name not in {"ffmpeg", "ffprobe", "soffice"}
+                not ENGINE_NAME.fullmatch(name)
                 or not isinstance(value, str)
                 or not value
             ):

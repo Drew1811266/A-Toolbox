@@ -1,14 +1,17 @@
 """Read-only inputs, private job snapshots and atomic publication on one filesystem."""
 
+import asyncio
 import os
 import re
 import shutil
 import stat
 import uuid
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
+from threading import Event
 
+import anyio
 from filelock import FileLock, Timeout
 
 from .contracts import ToolError
@@ -144,7 +147,7 @@ class Workspace:
             shutil.rmtree(owned_dir(directory, self.root))
 
     @contextmanager
-    def job(self, relative: str, max_input: int):
+    def _reserve(self, relative: str):
         source = self.source_path(relative)
         staging = self._staging()
         gate = FileLock(str(staging / "registry.lock"), timeout=3)
@@ -156,42 +159,73 @@ class Workspace:
             active.acquire()
         try:
             snapshot = folder / ("input" + source.suffix.lower())
-            with source.open("rb") as src, snapshot.open("xb") as dst:
-                before = os.fstat(src.fileno())
-                verified = self.source_path(relative)
-                if not stat.S_ISREG(before.st_mode) or not os.path.samestat(
-                    before, verified.stat()
-                ):
-                    raise ToolError(
-                        "source_changed",
-                        "The source changed before it could be read.",
-                        retryable=True,
-                    )
-                if before.st_size > max_input:
-                    raise ToolError(
-                        "size_limit", "The source exceeds the input size limit."
-                    )
-                size = 0
-                while block := src.read(1024 * 1024):
-                    size += len(block)
-                    if size > max_input:
-                        raise ToolError(
-                            "size_limit", "The source exceeds the input size limit."
-                        )
-                    dst.write(block)
-                after = os.fstat(src.fileno())
-                if size != before.st_size or after.st_mtime_ns != before.st_mtime_ns:
-                    raise ToolError(
-                        "source_changed",
-                        "The source changed while it was being read.",
-                        retryable=True,
-                    )
             (folder / "output").mkdir()
-            yield Job(
-                self, folder, snapshot, verified.relative_to(self.root).as_posix()
-            )
+            yield Job(self, folder, snapshot, source.relative_to(self.root).as_posix())
         finally:
             with gate:
                 active.release()
                 if folder.exists():
                     shutil.rmtree(owned_dir(folder, self.root))
+
+    def _copy_source(self, job, relative, max_input, stop):
+        source = self.root / job.relative_source
+        with source.open("rb") as src, job.source.open("xb") as dst:
+            before = os.fstat(src.fileno())
+            verified = self.source_path(relative)
+            if (
+                verified != source
+                or not stat.S_ISREG(before.st_mode)
+                or not os.path.samestat(before, verified.stat())
+            ):
+                raise ToolError(
+                    "source_changed",
+                    "The source changed before it could be read.",
+                    retryable=True,
+                )
+            if before.st_size > max_input:
+                raise ToolError(
+                    "size_limit", "The source exceeds the input size limit."
+                )
+            size = 0
+            while not stop.is_set():
+                block = src.read(1024 * 1024)
+                if not block:
+                    break
+                size += len(block)
+                if size > max_input:
+                    raise ToolError(
+                        "size_limit", "The source exceeds the input size limit."
+                    )
+                dst.write(block)
+            if stop.is_set():
+                return
+            after = os.fstat(src.fileno())
+            if size != before.st_size or after.st_mtime_ns != before.st_mtime_ns:
+                raise ToolError(
+                    "source_changed",
+                    "The source changed while it was being read.",
+                    retryable=True,
+                )
+
+    @contextmanager
+    def job(self, relative: str, max_input: int):
+        with self._reserve(relative) as job:
+            self._copy_source(job, relative, max_input, Event())
+            yield job
+
+    @asynccontextmanager
+    async def prepare(self, relative: str, max_input: int):
+        with self._reserve(relative) as job:
+            stop = Event()
+            copying = asyncio.create_task(
+                asyncio.to_thread(self._copy_source, job, relative, max_input, stop)
+            )
+            try:
+                await asyncio.shield(copying)
+            except asyncio.CancelledError:
+                stop.set()
+                # Release file handles before removing the staging directory.
+                with anyio.CancelScope(shield=True), suppress(OSError, ToolError):
+                    await copying
+                raise
+            yield job
