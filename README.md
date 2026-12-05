@@ -50,6 +50,8 @@ Use `engines.ffmpeg`, `engines.ffprobe` and `engines.soffice` for custom install
 
 ## Add a plug-in
 
+When choosing a framework, engine or model for a plug-in, compare current releases, independent community validation and performance on the intended local workload. [Technology selection criteria](docs/technology-selection.md)
+
 The example is a separately installable package that counts lines and Unicode characters in a UTF-8 file and exports JSON. Install it into the toolbox environment, then add `"text_stats"` to the config's `enabled` list. Reopen the catalog and restart the MCP server to discover `text_count`. [Example provider](examples/text-stats)
 
 ```sh
