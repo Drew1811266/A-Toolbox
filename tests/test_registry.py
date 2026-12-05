@@ -11,9 +11,12 @@ def test_missing_pillow_metadata_preserves_status(settings, monkeypatch):
 
     monkeypatch.setattr("a_toolbox.registry.metadata.version", missing)
     registry = Registry(replace(settings, enabled=frozenset({"image"})))
-    assert not registry.ready and len(registry.status()["tasks"]) == 6
+    assert not registry.ready and len(registry.status()["tasks"]) == 7
     assert "Pillow" in next(
         row.hint for row in registry.rows if row.task.name == "image_resize"
+    )
+    assert "matting extra" in next(
+        row.hint for row in registry.rows if row.task.name == "image_remove_background"
     )
 
 
@@ -40,7 +43,8 @@ def test_unrelated_binary_cannot_break_other_providers(settings, monkeypatch):
     registry = Registry(
         replace(option, engine_paths={"ffmpeg": executable, "ffprobe": executable})
     )
-    assert set(registry.ready) == {"image_resize"}
+    assert "image_resize" in registry.ready
+    assert all(row.provider.id == "image" for row in registry.ready.values())
     assert all(
         row.state != "Ready" for row in registry.rows if row.provider.id == "media"
     )

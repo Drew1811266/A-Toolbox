@@ -16,6 +16,7 @@ from jsonschema.exceptions import SchemaError
 from . import models
 from .config import ENGINE_NAME, Settings
 
+MATTING_EXTRA_HINT = "Install the matting extra for Pillow, NumPy and ONNX Runtime."
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,95}\Z")
 EXTENSION = re.compile(r"[a-z0-9]{1,12}\Z")
 MODULE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*\Z")
@@ -101,6 +102,14 @@ def builtins():
         },
         ["max_edge_px"],
     )
+    cutout = Task(
+        "image_remove_background",
+        "Remove an image background",
+        "Keep the foreground of a portrait or single product photo as a cutout with soft edges.",
+        "Still JPEG or PNG",
+        "Transparent PNG",
+        dict.fromkeys(("jpg", "jpeg", "png"), ("png", "image/png")),
+    )
     audio = Task(
         "audio_trim",
         "Trim audio",
@@ -163,7 +172,7 @@ def builtins():
         dict.fromkeys(("docx", "odt"), ("pdf", "application/pdf")),
     )
     return [
-        Provider("image", "a_toolbox.providers.image:run", [image]),
+        Provider("image", "a_toolbox.providers.image:run", [image, cutout]),
         Provider(
             "media", "a_toolbox.providers.media:run", [audio, video, cuts, subtitles]
         ),
@@ -246,10 +255,16 @@ def probe(executable: str, *args: str) -> str:
     return result.stdout.decode("utf-8", "replace")
 
 
-def check_handler(provider):
+def check_handler(provider, handler=None):
     """Import enabled handlers in the same interpreter and isolation as an export."""
     check = subprocess.run(
-        [sys.executable, "-m", "a_toolbox.worker", "--check-handler", provider.handler],
+        [
+            sys.executable,
+            "-m",
+            "a_toolbox.worker",
+            "--check-handler",
+            handler or provider.handler,
+        ],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -351,14 +366,21 @@ class Registry:
             return {name: ("Needs setup", hint) for name in names}
 
         if provider == "image":
-            if util.find_spec("PIL") is None:
-                return missing(["image_resize"], "Install the image extra for Pillow.")
-            try:
-                self.versions["Pillow"] = metadata.version("Pillow")
-            except metadata.PackageNotFoundError:
-                return missing(
-                    ["image_resize"], "Repair the image extra to reinstall Pillow."
-                )
+            if util.find_spec("PIL") is not None:
+                try:
+                    self.versions["Pillow"] = metadata.version("Pillow")
+                except metadata.PackageNotFoundError:
+                    pass
+            if "Pillow" not in self.versions:
+                return {
+                    **missing(
+                        ["image_resize"],
+                        "Install or repair the image extra for Pillow.",
+                    ),
+                    **missing(["image_remove_background"], MATTING_EXTRA_HINT),
+                }
+            if hint := self._matting_setup(declaration, settings):
+                return missing(["image_remove_background"], hint)
         elif provider == "documents":
             if not all(util.find_spec(m) for m in ("pypdf", "defusedxml")):
                 return missing(["document_to_pdf"], "Install the documents extra.")
@@ -485,6 +507,24 @@ class Registry:
                     return missing(tasks, f"Install {engine} or set engines.{engine}.")
                 self.engines[engine] = executable
         return {}
+
+    def _matting_setup(self, declaration, settings):
+        try:
+            if not all(util.find_spec(module) for module in ("onnxruntime", "numpy")):
+                return MATTING_EXTRA_HINT
+            version = metadata.version("onnxruntime")
+            pack = models.PACKS[models.MATTING_MODEL]
+            path = settings.model_directory / pack.filename
+            if not models.verified(path, pack):
+                return f"Install verified weights with a-toolbox models install {models.MATTING_MODEL}."
+            if check_handler(declaration, "a_toolbox.providers.matting:remove"):
+                return MATTING_EXTRA_HINT
+        except (OSError, ImportError, subprocess.SubprocessError):
+            return MATTING_EXTRA_HINT
+        self.matting_model = path
+        self.versions["ONNX Runtime"] = version
+        self.versions["matting_model"] = models.MATTING_MODEL
+        return None
 
     def _speech_setup(self, settings):
         exe = settings.executable("whisper-cli")

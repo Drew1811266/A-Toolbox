@@ -1,5 +1,13 @@
 # Local compatibility record
 
+## 0.3.0 background removal
+
+On 5 December 2026, all 66 tests passed with all seven export tasks required on Windows x64 under CPython 3.11.16 and 3.13.15. The project MCP acceptance client ran the stdio command configured in the existing Codex project. Eleven calls exercised all seven tasks with installed weights, uv offline and unreachable HTTP and HTTPS proxies. The 640 × 512 product cutout took 3.24 s, and the 320 × 256 resize took 0.14 s. Both outputs preserved the opening in the mug handle. The source retained its SHA-256. [Acceptance client](../../tests/acceptance.py) · [Model comparison and limits](matting.md)
+
+The pinned 95,043,507-byte ONNX graph installed from Hugging Face into an empty cache and from a local file. Both installations matched the published SHA-256. The installer tests cover interrupted transfers, full-response fallback, incorrect ranges and a failed replacement leaving the previous file intact. A clean wheel install showed the cutout's setup hint. Installing the matting extra enabled resizing and displayed the missing-model command. After importing the model, two fresh workers exported byte-identical mug PNGs in 3.46 and 3.43 s. [Installer checks](../../tests/test_models.py) · [Cutout regression tests](../../tests/test_matting.py)
+
+The installed wheel also exported a real portrait and a controller photograph through MCP. Every alpha byte in both exported PNGs matched the corresponding benchmark prediction. Chrome displayed seven ready rows and four column headers at viewport widths of 1280 and 360 CSS pixels. The offline file page fit both widths and reported zero remote requests and runtime errors. Qualification covers this Windows CPU. Fresh-chat natural-language discovery, other operating systems and first-time user trials remain open.
+
 ## 0.2.0 spoken-video milestone
 
 On 5 December 2026, all 52 tests passed with all six tasks required on Windows x64 under both CPython 3.11.16 and 3.13.15. Two real stdio sessions using the project's Codex launch configuration produced byte-identical SRTs from the same 14-second video. They found both cuts, extracted the first frame of the second shot and completed the original image, audio and office exports. A separate clean wheel installation advertised the four media tools with only core Python dependencies and the local native engines. It also exported subtitles using the smaller Tiny pack. [Local measurements and engine pins](spoken-video.md) · [MCP acceptance run](../../tests/acceptance.py)

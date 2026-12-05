@@ -24,6 +24,7 @@ def test_catalog_matches_registry(settings):
         rows.feed(html)
         assert set(rows.items) == {
             "image_resize",
+            "image_remove_background",
             "audio_trim",
             "video_frame",
             "video_detect_cuts",

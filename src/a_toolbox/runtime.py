@@ -79,6 +79,10 @@ class Runtime:
                 }
                 if name == "media_generate_subtitles" and row.provider.id == "media":
                     payload["context"]["speech_model"] = str(self.registry.speech_model)
+                if name == "image_remove_background" and row.provider.id == "image":
+                    payload["context"]["matting_model"] = str(
+                        self.registry.matting_model
+                    )
                 with ExitStack() as resources:
                     if row.provider.id == "documents":
                         # Writer creates deeply nested paths. The supervisor owns a short profile

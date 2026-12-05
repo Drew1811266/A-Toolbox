@@ -5,6 +5,7 @@ A-Toolbox lets an AI agent transform files in one local workspace. The agent cal
 | Task | Input | Result |
 | --- | --- | --- |
 | `image_resize(path, max_edge_px)` | Still JPEG or PNG | The same format, fitted to the longest edge. Applies EXIF orientation, keeps transparency and avoids enlarging a small image. |
+| `image_remove_background(path)` | Portrait or single-product photo in JPEG or PNG | A same-size transparent PNG with soft edges, ready to resize or composite. |
 | `audio_trim(path, start_ms, end_ms)` | Mono or stereo PCM WAV or MP3 | A 16-bit PCM WAV at the decoded sample rate. The start is inclusive and the end is exclusive. |
 | `video_frame(path, time_ms)` | H.264 video in MP4 | A PNG of the first displayed frame at or after the requested offset from the first frame. Returns its actual timestamp. |
 | `video_detect_cuts(path)` | H.264 video in MP4 | A JSON list of hard cuts. Each entry gives the first frame of the incoming shot and a timestamp you can pass to `video_frame`. An uninterrupted shot produces an empty list. |
@@ -16,7 +17,7 @@ A-Toolbox lets an AI agent transform files in one local workspace. The agent cal
 From the project root, with Python 3.11 or later and uv installed, run
 
 ```sh
-uv sync --locked --extra image --extra documents
+uv sync --locked --inexact --extra image --extra documents
 uv run --no-sync a-toolbox tasks
 ```
 
@@ -31,6 +32,20 @@ Open this repository as a trusted project in your existing Codex app. The projec
 Try asking, “Take the frame at 12 seconds from `tests/fixtures/assets/numbered.mp4`, then resize that frame to 640 pixels on its longest edge. Give me the final path.” The first call returns an `output.path` like `exports/<job-id>/numbered.png`. The agent supplies that exact string as `path` to `image_resize`. The fixture produces a 640 × 360 PNG of frame 300.
 
 Other local MCP hosts can launch `a-toolbox serve --workspace /absolute/path/to/assets`. Launch from the configured project directory or pass an absolute `--config` path. Install with `python -m pip install -e ".[image,documents]"` if using a Python virtual environment directly. `toolbox_status` is always available. MCP advertises the export tools that are ready at server startup.
+
+## Remove a photo background
+
+Enable the optional CPU runtime and install its 95 MB model once. From the project root, run
+
+```sh
+uv sync --locked --inexact --extra matting --extra documents
+uv run --no-sync a-toolbox models install birefnet-lite-matting-768
+uv run --no-sync a-toolbox tasks
+```
+
+For a disconnected machine, copy the pinned `birefnet-lite-matting-768-fp16.onnx` to disk and append `--from-file /path/to/birefnet-lite-matting-768-fp16.onnx` to the install command. Both routes verify its SHA-256. Reconnect the agent after setup. Image resizing needs only Pillow. [Pinned model file](https://huggingface.co/FixedSeed/lattice-vision/blob/05b78163725b64f55203468f26117cffd2d0de0b/birefnet-lite-matting-768-fp16.onnx)
+
+Try asking, “Remove the background from `tests/fixtures/matting/mug.jpg`, then make a 320-pixel version for a product listing.” The agent passes the returned PNG path to `image_resize`. Background removal preserves the displayed dimensions and never makes an already-transparent pixel more opaque. The tool was tested on portraits and single opaque products. Transparent objects, overlapping subjects and color spill around hair need separate evaluation. [Local comparison and resource use](docs/evaluation/matting.md)
 
 ## Caption a video and inspect its cuts
 
@@ -81,11 +96,11 @@ On a call, the worker passes the operation, source snapshot, output path, valida
 ## Run the checks
 
 ```sh
-uv sync --locked --extra test
+uv sync --locked --extra test --extra matting
 uv run --no-sync python -m pytest -q
 uv run --no-sync python tests/acceptance.py
 ```
 
-The regular suite skips engine-dependent checks when the corresponding task is unavailable. Set `ATOOLBOX_REQUIRE_ALL=1` to require all six tasks, including installed speech weights. The acceptance script uses the project's actual MCP launch command and writes verified examples into this workspace's `exports/`. Installing Poppler's `pdftoppm` enables the page-layout comparison in the document tests. [Engine evaluation](docs/evaluation/engine-fit.md) · [Compatibility and outstanding qualification](docs/evaluation/compatibility.md)
+The regular suite skips engine-dependent checks when the corresponding task is unavailable. Set `ATOOLBOX_REQUIRE_ALL=1` to require all seven tasks, including the installed speech and image models. The acceptance script uses the project's actual MCP launch command and writes verified examples into this workspace's `exports/`. Installing Poppler's `pdftoppm` enables the page-layout comparison in the document tests. [Engine evaluation](docs/evaluation/engine-fit.md) · [Compatibility and outstanding qualification](docs/evaluation/compatibility.md)
 
 Original code, documentation and fixtures are licensed under Apache-2.0. [License](LICENSE) · [Third-party components](THIRD_PARTY.md)

@@ -76,5 +76,6 @@ def test_extension_metadata_and_schema_failures(settings, tmp_path, monkeypatch)
     descriptor["api_major"] = 99
     valid.write_text(json.dumps(descriptor))
     incompatible = Registry(replace(opts, enabled=frozenset({"text_stats", "image"})))
-    assert set(incompatible.ready) == {"image_resize"}
+    assert "image_resize" in incompatible.ready
+    assert set(incompatible.ready) <= {"image_resize", "image_remove_background"}
     assert "interface major 1" in render(incompatible)

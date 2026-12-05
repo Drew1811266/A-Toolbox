@@ -1,5 +1,4 @@
 import hashlib
-from dataclasses import replace
 from io import BytesIO
 
 import pytest
@@ -27,9 +26,9 @@ def test_install_validates_and_atomically_replaces(tmp_path, monkeypatch):
         )
     requests = []
 
-    def download(url, timeout):
-        requests.append(url)
-        return BytesIO(data)
+    def download(request, timeout):
+        requests.append(request.full_url.split("?")[0])
+        return response(data)
 
     monkeypatch.setattr("urllib.request.urlopen", download)
     assert models.install("test", directory) == target
@@ -40,23 +39,93 @@ def test_install_validates_and_atomically_replaces(tmp_path, monkeypatch):
     assert len(requests) == 1
 
 
-def test_no_model_only_affects_subtitles(settings, registry, tmp_path, monkeypatch):
+def response(data, status=200, byte_range=None):
+    stream = BytesIO(data)
+    stream.status = status
+    stream.headers = {"Content-Range": byte_range} if byte_range else {}
+    return stream
+
+
+@pytest.mark.parametrize("full_fallback", [False, True])
+def test_interrupted_download_resumes_verified_bytes(
+    tmp_path, monkeypatch, full_fallback
+):
+    data = b"abcdefghijkl"
+    pack = models.Weights(
+        "test.onnx",
+        len(data),
+        hashlib.sha256(data).hexdigest(),
+        "org/cutout",
+        "fixed",
+    )
+    monkeypatch.setitem(models.PACKS, "test", pack)
+    monkeypatch.setattr(models, "DOWNLOAD_BLOCK", 8)
+    calls = []
+
+    def download(request, timeout):
+        assert request.full_url.startswith(
+            "https://huggingface.co/org/cutout/resolve/fixed/test.onnx?"
+        )
+        calls.append(request.get_header("Range"))
+        if len(calls) == 1:
+            # Network interruption after three valid bytes of the requested eight.
+            return response(data[:3], 206, "bytes 0-7/12")
+        if full_fallback:
+            return response(data)
+        if len(calls) == 2:
+            return response(data[3:11], 206, "bytes 3-10/12")
+        return response(data[11:], 206, "bytes 11-11/12")
+
+    monkeypatch.setattr("urllib.request.urlopen", download)
+    assert models.install("test", tmp_path).read_bytes() == data
+    assert calls == (
+        ["bytes=0-7", "bytes=3-10"]
+        if full_fallback
+        else ["bytes=0-7", "bytes=3-10", "bytes=11-11"]
+    )
+    assert not list(tmp_path.glob(".install-*"))
+
+
+def test_wrong_range_never_replaces_previous_model(tmp_path, monkeypatch):
+    data = b"abcd"
+    monkeypatch.setitem(
+        models.PACKS,
+        "test",
+        models.Weights("test.onnx", 4, hashlib.sha256(data).hexdigest()),
+    )
+    path = tmp_path / "test.onnx"
+    path.write_bytes(b"existing")
+    monkeypatch.setattr(
+        "urllib.request.urlopen", lambda *args, **kw: response(data, 206, "bytes 1-4/5")
+    )
+    with pytest.raises(ValueError, match="byte range"):
+        models.install("test", tmp_path)
+    assert list(tmp_path.iterdir()) == [path] and path.read_bytes() == b"existing"
+
+
+@pytest.mark.parametrize(
+    "task,setting",
+    [("media_generate_subtitles", "speech"), ("image_remove_background", "matting")],
+)
+def test_missing_weights_only_affect_their_task(
+    settings, registry, monkeypatch, task, setting
+):
     def no_download(*args, **kwargs):
         pytest.fail("Discovery tried to access the network")
 
     monkeypatch.setattr("urllib.request.urlopen", no_download)
-    registry_without_weights = Registry(replace(settings, model_directory=tmp_path))
-    assert set(registry_without_weights.ready) == set(registry.ready) - {
-        "media_generate_subtitles"
-    }
-    row = next(
-        r
-        for r in registry_without_weights.rows
-        if r.task.name == "media_generate_subtitles"
+    missing = models.PACKS[
+        settings.speech_model if setting == "speech" else models.MATTING_MODEL
+    ]
+    original = models.verified
+    monkeypatch.setattr(
+        models, "verified", lambda path, pack: pack != missing and original(path, pack)
     )
-    if "media" in settings.enabled:
-        assert row.state != "Ready"
-    if "media_generate_subtitles" in registry.ready:
+    registry_without_weights = Registry(settings)
+    assert set(registry_without_weights.ready) == set(registry.ready) - {task}
+    row = next(r for r in registry_without_weights.rows if r.task.name == task)
+    assert row.state != "Ready"
+    if task in registry.ready:
         assert "models install" in row.hint
 
 
@@ -69,5 +138,8 @@ def test_model_configuration_is_relative_to_operator_file(tmp_path):
         and settings.speech_model == "whisper-tiny-q5_1"
     )
     config.write_text('[models]\nspeech = "unknown"\n')
+    with pytest.raises(ValueError, match="supported speech model"):
+        Settings.load(tmp_path, config)
+    config.write_text(f'[models]\nspeech = "{models.MATTING_MODEL}"\n')
     with pytest.raises(ValueError, match="supported speech model"):
         Settings.load(tmp_path, config)

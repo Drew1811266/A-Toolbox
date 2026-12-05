@@ -149,6 +149,22 @@ async def main():
             assert "your country" in srt.lower()
             assert srt.count(" --> ") == subs["properties"]["cue_count"]
             assert 1100 <= subs["properties"]["first_cue_ms"] < 2200
+        if available("image_remove_background"):
+            mug = "tests/fixtures/matting/mug.jpg"
+            mug_hash = hashlib.sha256((ROOT / mug).read_bytes()).digest()
+            cut = await call("image_remove_background", path=mug)
+            with Image.open(ROOT / cut["output"]["path"]) as im:
+                assert im.mode == "RGBA" and im.size == (640, 512)
+                assert (
+                    im.getpixel((472, 231))[3] < 12 and im.getpixel((250, 210))[3] > 245
+                )
+                assert cut["properties"]["partial_alpha_pixels"] > 0
+            smaller = await call(
+                "image_resize", path=cut["output"]["path"], max_edge_px=320
+            )
+            with Image.open(ROOT / smaller["output"]["path"]) as im:
+                assert im.size == (320, 256) and im.getpixel((236, 115))[3] < 16
+            assert hashlib.sha256((ROOT / mug).read_bytes()).digest() == mug_hash
         assert before_spoken == hashlib.sha256((ROOT / spoken).read_bytes()).digest()
         check_sources()
 

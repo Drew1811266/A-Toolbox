@@ -1,11 +1,17 @@
-"""Operator-installed, revision-pinned speech weights. Inference never fetches files."""
+"""Operator-installed, revision-pinned weights. Inference uses verified local files."""
 
 import hashlib
 import os
+import re
+import ssl
 import tempfile
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from http.client import IncompleteRead
 from pathlib import Path
+
+REVISION = "5359861c739e955e79d9a303bcbc70fb988958b1"
 
 
 @dataclass(frozen=True)
@@ -13,14 +19,15 @@ class Weights:
     filename: str
     size: int
     sha256: str
+    repository: str = "ggerganov/whisper.cpp"
+    revision: str = REVISION
 
     @property
     def url(self):
-        return f"https://huggingface.co/ggerganov/whisper.cpp/resolve/{REVISION}/{self.filename}"
+        return f"https://huggingface.co/{self.repository}/resolve/{self.revision}/{self.filename}"
 
 
-REVISION = "5359861c739e955e79d9a303bcbc70fb988958b1"
-PACKS = {
+SPEECH_PACKS = {
     "whisper-base-q5_1": Weights(
         "ggml-base-q5_1.bin",
         59_707_625,
@@ -33,6 +40,17 @@ PACKS = {
     ),
 }
 DEFAULT = "whisper-base-q5_1"
+MATTING_MODEL = "birefnet-lite-matting-768"
+PACKS = {
+    **SPEECH_PACKS,
+    MATTING_MODEL: Weights(
+        "birefnet-lite-matting-768-fp16.onnx",
+        95_043_507,
+        "5cd18865d2b548c41f2202b889af4240490cce72c63439691c66252fcad01176",
+        "FixedSeed/lattice-vision",
+        "05b78163725b64f55203468f26117cffd2d0de0b",
+    ),
+}
 
 
 def default_directory():
@@ -58,6 +76,79 @@ def verified(path, pack):
         return False
 
 
+DOWNLOAD_BLOCK = 8 * 1024 * 1024
+
+
+def copy_bounded(reader, writer, limit):
+    while chunk := reader.read(1024 * 1024):
+        if writer.tell() + len(chunk) > limit:
+            raise ValueError("The model exceeds the expected byte count.")
+        writer.write(chunk)
+
+
+def download(pack, writer):
+    # A range-specific URL also keeps caching proxies from reusing a signed URL for another byte range.
+    max_requests = (pack.size + DOWNLOAD_BLOCK - 1) // DOWNLOAD_BLOCK + 4
+    failures = 0
+    for _ in range(max_requests):
+        start = writer.tell()
+        if start == pack.size:
+            return
+        end = min(start + DOWNLOAD_BLOCK, pack.size) - 1
+        request = urllib.request.Request(
+            f"{pack.url}?download=true&offset={start}&retry={failures}",
+            headers={"Range": f"bytes={start}-{end}", "Accept-Encoding": "identity"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                if response.status == 206:
+                    match = re.fullmatch(
+                        r"bytes (\d+)-(\d+)/(\d+)",
+                        response.headers.get("Content-Range", ""),
+                    )
+                    if not match or tuple(map(int, match.groups())) != (
+                        start,
+                        end,
+                        pack.size,
+                    ):
+                        raise ValueError(
+                            "The server returned an unexpected byte range for the model."
+                        )
+                    limit = end + 1
+                elif response.status == 200:
+                    # A full response is a valid fallback from a server that ignores Range.
+                    writer.seek(0)
+                    writer.truncate()
+                    limit = pack.size
+                else:
+                    raise ValueError(
+                        "The server returned an unexpected model response."
+                    )
+                copy_bounded(response, writer, limit)
+            if writer.tell() == pack.size:
+                return
+            if writer.tell() == limit:
+                continue
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (408, 429, 500, 502, 503, 504):
+                raise
+            exc.close()
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            ConnectionError,
+            IncompleteRead,
+            ssl.SSLEOFError,
+        ):
+            pass
+        failures += 1
+        if failures > 4:
+            break
+    raise OSError(
+        "The model download was interrupted. Retry the install or import the weights with --from-file."
+    )
+
+
 def install(name, directory, source=None):
     pack = PACKS[name]
     directory.mkdir(parents=True, exist_ok=True)
@@ -65,28 +156,19 @@ def install(name, directory, source=None):
     if verified(target, pack):
         return target
     # Use a sibling temporary file so concurrent readers only see complete, verified weights.
-    reader = (
-        source.open("rb") if source else urllib.request.urlopen(pack.url, timeout=60)
-    )
     temp = None
     try:
-        with (
-            reader,
-            tempfile.NamedTemporaryFile(
-                dir=directory, prefix=".install-", delete=False
-            ) as writer,
-        ):
+        with tempfile.NamedTemporaryFile(
+            dir=directory, prefix=".install-", delete=False
+        ) as writer:
             temp = Path(writer.name)
-            count = 0
-            digest = hashlib.sha256()
-            while chunk := reader.read(1024 * 1024):
-                count += len(chunk)
-                if count > pack.size:
-                    raise ValueError(f"The model exceeds the expected size for {name}.")
-                digest.update(chunk)
-                writer.write(chunk)
-            if count != pack.size or digest.hexdigest() != pack.sha256:
-                raise ValueError(f"The model size or SHA-256 does not match {name}.")
+            if source is None:
+                download(pack, writer)
+            else:
+                with source.open("rb") as reader:
+                    copy_bounded(reader, writer, pack.size)
+        if not verified(temp, pack):
+            raise ValueError(f"The model size or SHA-256 does not match {name}.")
         try:
             os.replace(temp, target)
         except PermissionError:

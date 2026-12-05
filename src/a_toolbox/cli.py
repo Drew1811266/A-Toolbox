@@ -32,7 +32,7 @@ def main():
                 action="store_true",
                 help="print the generated file path without launching the browser",
             )
-    model_cmd = commands.add_parser("models", help="manage offline speech models")
+    model_cmd = commands.add_parser("models", help="manage offline task models")
     install_cmd = model_cmd.add_subparsers(dest="action", required=True).add_parser(
         "install"
     )

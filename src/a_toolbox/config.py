@@ -75,7 +75,7 @@ class Settings:
         }:
             raise ValueError("Unknown setting in [models].")
         name = model_config.get("speech", models.DEFAULT)
-        if not isinstance(name, str) or name not in models.PACKS:
+        if not isinstance(name, str) or name not in models.SPEECH_PACKS:
             raise ValueError("Select a supported speech model in [models].")
         directory = models.default_directory()
         if "directory" in model_config:
