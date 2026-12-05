@@ -4,6 +4,7 @@ import json
 import webbrowser
 from pathlib import Path
 
+from . import models
 from .config import Settings
 from .registry import Registry
 
@@ -31,8 +32,23 @@ def main():
                 action="store_true",
                 help="print the generated file path without launching the browser",
             )
+    model_cmd = commands.add_parser("models", help="manage offline speech models")
+    install_cmd = model_cmd.add_subparsers(dest="action", required=True).add_parser(
+        "install"
+    )
+    install_cmd.add_argument("model", choices=models.PACKS)
+    install_cmd.add_argument(
+        "--from-file",
+        type=Path,
+        help="import downloaded weights after verifying SHA-256",
+    )
+    install_cmd.add_argument("--config", type=Path)
     args = parser.parse_args()
     try:
+        if args.command == "models":
+            settings = Settings.load(Path.cwd(), args.config)
+            print(models.install(args.model, settings.model_directory, args.from_file))
+            return
         settings = Settings.load(args.workspace, args.config)
         registry = Registry(settings)
         if args.command == "status":

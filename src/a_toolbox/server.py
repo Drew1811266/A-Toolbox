@@ -1,6 +1,7 @@
 """The local MCP transport only translates declarations, responses and errors."""
 
 import json
+from importlib.metadata import version
 
 from mcp import types
 from mcp.server.lowlevel import Server
@@ -22,7 +23,7 @@ STATUS_SCHEMA = {
 def create_server(runtime):
     server = Server(
         "A-Toolbox",
-        version="0.1.0",
+        version=version("a-toolbox"),
         instructions="Use workspace-relative input paths. Each export returns output.path for the next tool. Check toolbox_status for setup hints.",
     )
 

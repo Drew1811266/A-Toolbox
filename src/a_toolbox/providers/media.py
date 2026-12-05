@@ -40,7 +40,7 @@ def stream_info(source, executable):
             "error",
             *options,
             "-show_entries",
-            "stream=index,codec_name,codec_type,sample_rate,channels,width,height:stream_disposition=attached_pic",
+            "stream=index,codec_name,codec_type,sample_rate,channels,width,height,time_base,start_pts,duration_ts:stream_disposition=attached_pic",
             "-of",
             "json",
             str(source),
@@ -133,7 +133,7 @@ def cut_audio(exe, source, out, args, ctx, options, streams):
     }
 
 
-def video_frame(exe, source, out, args, ctx, options, streams):
+def video_stream(streams, max_pixels):
     stream = next(
         (
             s
@@ -145,8 +145,13 @@ def video_frame(exe, source, out, args, ctx, options, streams):
     )
     if not stream:
         raise ToolError("unsupported_format", "The MP4 needs an H.264 video stream.")
-    if stream["width"] * stream["height"] > ctx.max_pixels:
+    if stream["width"] * stream["height"] > max_pixels:
         raise ToolError("size_limit", "Video exceeds the configured pixel limit.")
+    return stream
+
+
+def video_frame(exe, source, out, args, ctx, options, streams):
+    stream = video_stream(streams, ctx.max_pixels)
     time_ms = args["time_ms"]
     filters = (
         f"setpts=PTS-STARTPTS,select=gte(pts*TB*1000+0.0000001\\,{time_ms}),showinfo"
@@ -229,6 +234,24 @@ def video_frame(exe, source, out, args, ctx, options, streams):
 def run(operation, source, output, arguments, context):
     exe = context.engines["ffmpeg"]
     options, streams = stream_info(source, context.engines["ffprobe"])
-    handler = cut_audio if operation == "audio_trim" else video_frame
+    if operation == "media_generate_subtitles":
+        from .subtitles import generate
+
+        return generate(
+            exe,
+            source,
+            output,
+            context,
+            options,
+            streams,
+            arguments.get("language", "en"),
+        )
+    from .cuts import detect
+
+    handler = {
+        "audio_trim": cut_audio,
+        "video_frame": video_frame,
+        "video_detect_cuts": detect,
+    }[operation]
     props = handler(exe, source, output, arguments, context, options, streams)
     return Product(props, "FFmpeg", execute([exe, "-version"]).split()[2])

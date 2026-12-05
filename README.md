@@ -7,6 +7,8 @@ A-Toolbox lets an AI agent transform files in one local workspace. The agent cal
 | `image_resize(path, max_edge_px)` | Still JPEG or PNG | The same format, fitted to the longest edge. Applies EXIF orientation, keeps transparency and avoids enlarging a small image. |
 | `audio_trim(path, start_ms, end_ms)` | Mono or stereo PCM WAV or MP3 | A 16-bit PCM WAV at the decoded sample rate. The start is inclusive and the end is exclusive. |
 | `video_frame(path, time_ms)` | H.264 video in MP4 | A PNG of the first displayed frame at or after the requested offset from the first frame. Returns its actual timestamp. |
+| `video_detect_cuts(path)` | H.264 video in MP4 | A JSON list of hard cuts. Each entry gives the first frame of the incoming shot and a timestamp you can pass to `video_frame`. An uninterrupted shot produces an empty list. |
+| `media_generate_subtitles(path, language="en")` | English speech in PCM WAV, MP3, or H.264 MP4 with AAC or MP3 audio | An editable UTF-8 SRT with cues on the source playback timeline. Uses the first compatible audio track and accepts up to three minutes of decoded audio. |
 | `document_to_pdf(path)` | Self-contained DOCX or ODT | A PDF rendered by local LibreOffice Writer, with a verified page count. Pagination depends on installed fonts. |
 
 ## Open the task catalog
@@ -30,9 +32,22 @@ Try asking, “Take the frame at 12 seconds from `tests/fixtures/assets/numbered
 
 Other local MCP hosts can launch `a-toolbox serve --workspace /absolute/path/to/assets`. Launch from the configured project directory or pass an absolute `--config` path. Install with `python -m pip install -e ".[image,documents]"` if using a Python virtual environment directly. `toolbox_status` is always available. MCP advertises the export tools that are ready at server startup.
 
+## Caption a video and inspect its cuts
+
+Cut detection uses the local FFmpeg build. For subtitles, install whisper.cpp with `whisper-cli` on PATH, or give its executable path in the operator configuration. Then install the qualified 59.7 MB model once. [whisper.cpp installation and binaries](https://github.com/ggml-org/whisper.cpp#quick-start) · [Engine comparison](docs/evaluation/spoken-video.md)
+
+```sh
+uv run --no-sync a-toolbox models install whisper-base-q5_1
+uv run --no-sync a-toolbox tasks
+```
+
+For an offline installation, append `--from-file /path/to/ggml-base-q5_1.bin` to the install command. Both routes check the pinned byte count and SHA-256. The installer uses the user's local application-data directory. To use a different location, set `models.directory` in the project configuration. The smaller tested option is `whisper-tiny-q5_1` (32.2 MB). Install that name and set `models.speech = "whisper-tiny-q5_1"` to select it. Restart the MCP connection after setup. [Pinned model files](https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1)
+
+Try asking your agent, “Caption `tests/fixtures/spoken/briefing.mp4`, list its cuts, and show me the first frame of the second shot.” The second shot begins at 4 seconds. The cut list and subtitles are separate files. Each cut includes its zero-based frame index, exact presentation tick and playback time in milliseconds. Subtitles preserve a delayed audio track's offset from the first displayed frame. Silent audio returns `no_speech`, and video without an audio track returns `no_audio`.
+
 ## Configure a workspace
 
-The launch directory is the default workspace. Each command also accepts `--workspace`. Source paths are relative to the workspace and successful outputs use `exports/<job-id>/<filename>`. The runtime validates paths, snapshots the input, checks the output and publishes atomically on the same filesystem. A retry receives a new job ID.
+The launch directory is the default workspace. The `serve`, `tasks` and `status` commands also accept `--workspace`. Source paths are relative to the workspace and successful outputs use `exports/<job-id>/<filename>`. The runtime validates paths, snapshots the input, checks the output and publishes atomically on the same filesystem. A retry receives a new job ID.
 
 An optional `.a-toolbox.local.toml` in the launch directory selects providers, executables and limits. Relative executable paths in an operator-supplied config are resolved against that file's directory. Omit the `engines` section to use executables found on PATH or the standard Windows Writer installation.
 
@@ -46,7 +61,7 @@ max_output_bytes = 134217728
 max_pixels = 40000000
 ```
 
-Use `engines.ffmpeg`, `engines.ffprobe` and `engines.soffice` for custom installations. Each server runs one export at a time. A concurrent request gets a retryable `busy` error. The other common error codes include `invalid_range`, `unsupported_format`, `dependency_unavailable`, `size_limit` and `timeout`. Self-contained office packages with macros, external relationships (including external hyperlinks) or linked objects receive `external_content`. Engine processing runs locally under the user's OS permissions.
+Use `engines.ffmpeg`, `engines.ffprobe`, `engines.whisper-cli` and `engines.soffice` for custom installations. Each server runs one export at a time. A concurrent request gets a retryable `busy` error. The other common error codes include `invalid_range`, `unsupported_format`, `dependency_unavailable`, `size_limit` and `timeout`. Self-contained office packages with macros, external relationships (including external hyperlinks) or linked objects receive `external_content`. Engine processing runs locally under the user's OS permissions.
 
 ## Add a plug-in
 
@@ -71,6 +86,6 @@ uv run --no-sync python -m pytest -q
 uv run --no-sync python tests/acceptance.py
 ```
 
-The regular suite skips engine-dependent checks when the corresponding provider is unavailable. Set `ATOOLBOX_REQUIRE_ALL=1` to require all three providers. The acceptance script uses the project's actual MCP launch command and writes verified examples into this workspace's `exports/`. Installing Poppler's `pdftoppm` enables the page-layout comparison in the document tests. [Engine evaluation](docs/evaluation/engine-fit.md) · [Compatibility and outstanding qualification](docs/evaluation/compatibility.md)
+The regular suite skips engine-dependent checks when the corresponding task is unavailable. Set `ATOOLBOX_REQUIRE_ALL=1` to require all six tasks, including installed speech weights. The acceptance script uses the project's actual MCP launch command and writes verified examples into this workspace's `exports/`. Installing Poppler's `pdftoppm` enables the page-layout comparison in the document tests. [Engine evaluation](docs/evaluation/engine-fit.md) · [Compatibility and outstanding qualification](docs/evaluation/compatibility.md)
 
 Original code, documentation and fixtures are licensed under Apache-2.0. [License](LICENSE) · [Third-party components](THIRD_PARTY.md)

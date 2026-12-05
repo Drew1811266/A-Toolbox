@@ -1,5 +1,13 @@
 # Local compatibility record
 
+## 0.2.0 spoken-video milestone
+
+On 5 December 2026, all 52 tests passed with all six tasks required on Windows x64 under both CPython 3.11.16 and 3.13.15. Two real stdio sessions using the project's Codex launch configuration produced byte-identical SRTs from the same 14-second video. They found both cuts, extracted the first frame of the second shot and completed the original image, audio and office exports. A separate clean wheel installation advertised the four media tools with only core Python dependencies and the local native engines. It also exported subtitles using the smaller Tiny pack. [Local measurements and engine pins](spoken-video.md) · [MCP acceptance run](../../tests/acceptance.py)
+
+The generated catalog displayed six ready task rows and four column headers in Chrome at viewport widths of 1280 and 360 CSS pixels. It fit both widths with browser networking disabled and recorded zero remote requests and zero runtime errors. A live model download, checksum-verified file import and a fresh source distribution and wheel build also passed. The speech qualification covers short English clips on this Windows CPU.
+
+## 0.1.0 local exports
+
 On 5 December 2026 the development checkout produced six files using the command declared in its project MCP configuration. A client in the existing Codex project initialized a real stdio session, listed tools, requested each export and reopened the result. The same client passed the frame path verbatim to the image tool. The active chat had started before server registration and did not expose the new tool namespace. Fresh-chat, natural-language discovery and the five-person trial are outstanding. [Reproducible acceptance run](../../tests/acceptance.py) · [Project MCP configuration](../../.codex/config.toml)
 
 | MCP call | Verified output | Elapsed |

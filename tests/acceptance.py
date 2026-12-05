@@ -3,6 +3,8 @@
 import asyncio
 import hashlib
 import json
+import os
+import sys
 import time
 import tomllib
 import wave
@@ -23,7 +25,20 @@ async def main():
         "mcp_servers"
     ]["a_toolbox"]
     params = StdioServerParameters(
-        command=declaration["command"], args=declaration["args"], cwd=str(ROOT)
+        command=declaration["command"],
+        args=declaration["args"],
+        cwd=str(ROOT),
+        env={
+            k: os.environ[k]
+            for k in (
+                "UV_OFFLINE",
+                "HTTP_PROXY",
+                "HTTPS_PROXY",
+                "ALL_PROXY",
+                "NO_PROXY",
+            )
+            if k in os.environ
+        },
     )
     manifest = json.loads((ROOT / "tests/fixtures/manifest.json").read_text())
 
@@ -104,6 +119,37 @@ async def main():
                 assert (
                     len(pages) == 2 and "Second page marker" in pages[1].extract_text()
                 )
+        spoken = "tests/fixtures/spoken/briefing.mp4"
+        before_spoken = hashlib.sha256((ROOT / spoken).read_bytes()).digest()
+
+        def available(name):
+            if name in tools:
+                return True
+            hint = next(row["hint"] for row in status["tasks"] if row["id"] == name)
+            if os.getenv("ATOOLBOX_REQUIRE_ALL"):
+                raise AssertionError(f"{name}: {hint}")
+            print(f"Skipping {name}: {hint}", file=sys.stderr)
+            return False
+
+        if available("video_detect_cuts"):
+            cut_result = await call("video_detect_cuts", path=spoken)
+            cuts = json.loads((ROOT / cut_result["output"]["path"]).read_bytes())[
+                "cuts"
+            ]
+            assert [c["time_ms"] for c in cuts] == [4000, 8500]
+            still = await call("video_frame", path=spoken, time_ms=cuts[0]["time_ms"])
+            with Image.open(ROOT / still["output"]["path"]) as im:
+                assert (
+                    max(abs(a - b) for a, b in zip(im.getpixel((8, 8)), (250, 198, 70)))
+                    <= 5
+                )
+        if available("media_generate_subtitles"):
+            subs = await call("media_generate_subtitles", path=spoken)
+            srt = (ROOT / subs["output"]["path"]).read_text(encoding="utf-8")
+            assert "your country" in srt.lower()
+            assert srt.count(" --> ") == subs["properties"]["cue_count"]
+            assert 1100 <= subs["properties"]["first_cue_ms"] < 2200
+        assert before_spoken == hashlib.sha256((ROOT / spoken).read_bytes()).digest()
         check_sources()
 
 

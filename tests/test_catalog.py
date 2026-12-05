@@ -26,6 +26,8 @@ def test_catalog_matches_registry(settings):
             "image_resize",
             "audio_trim",
             "video_frame",
+            "video_detect_cuts",
+            "media_generate_subtitles",
             "document_to_pdf",
         }
         assert {name for name, state in rows.items.items() if state == "Ready"} == set(

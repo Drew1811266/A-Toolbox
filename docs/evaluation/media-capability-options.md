@@ -1,6 +1,6 @@
 # Local media capabilities for A-Toolbox
 
-Research note, 5 December 2026. The product opportunity is to let an agent request an editable media result by name, on a user's local files. The four candidates below can each return one verified file through the existing MCP interface. The candidate models have published artifacts. Their speed, accuracy and installed footprint on this project's Windows machine still need measurement.
+Research note, 5 December 2026. The four candidates below can each return one reusable file through the existing MCP interface. Hard-cut detection and English subtitles are now implemented. The local decision record reports measurements for six engine configurations. Background removal and narration remain candidates. [Spoken-video comparison](spoken-video.md)
 
 ## What the agent would receive
 
@@ -27,7 +27,7 @@ These implementations give the comparisons below a practical baseline. Sizes are
 
 ## Current alternatives and community evidence
 
-Reviewed 5 December 2026. The following comparisons are open. The outside evidence gives each contender a reason to enter a local trial. Refresh the release and revision checks when selecting a default. [Project selection criteria](../technology-selection.md)
+Reviewed 5 December 2026. The table records the outside evidence and test plan for each contender. The cut and subtitle trials have since been run. Refresh release and revision checks for future selections. [Local results](spoken-video.md) · [Project selection criteria](../technology-selection.md)
 
 | Capability | Evidence worth testing | Local decision |
 | --- | --- | --- |
@@ -55,4 +55,4 @@ Bundling all weights with the installer would simplify a first run on a disconne
 | Portraits and product images with reference alpha mattes | Edge error against the reference and visual review composited over light and dark backgrounds. Report results by subject class. Compare quantized and full-precision portrait outputs. |
 | Narration samples with names, numbers, punctuation and long sentences | Listener intelligibility, pronunciation, missing or repeated words, clipping and generation time per minute of produced speech. Independently open the WAV and verify its reported properties. |
 
-A low-dependency starting point is a hard-cut benchmark, followed by a subtitle comparison on the same video workflow. Matting can be evaluated independently as soon as the target subjects are known. Narration can follow once the first language and voice are selected. Further candidates that reuse these outputs include a shot contact sheet, transcript search returning playback times, and a silence report for editors. The first milestone is a product choice. Engine and model selection remains open until the comparisons are run.
+The first milestone covers hard cuts and English subtitles on the same video. Matting can be evaluated on portrait and product fixtures. Narration needs a first language and preset voice. Further candidates that reuse existing outputs include a shot contact sheet, transcript search returning playback times, and a silence report for editors. [Implemented scope and local results](spoken-video.md)

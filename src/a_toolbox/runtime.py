@@ -77,6 +77,8 @@ class Runtime:
                         "max_output_bytes": limits.max_output_bytes,
                     },
                 }
+                if name == "media_generate_subtitles" and row.provider.id == "media":
+                    payload["context"]["speech_model"] = str(self.registry.speech_model)
                 with ExitStack() as resources:
                     if row.provider.id == "documents":
                         # Writer creates deeply nested paths. The supervisor owns a short profile

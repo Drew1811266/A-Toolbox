@@ -13,6 +13,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
+from . import models
 from .config import ENGINE_NAME, Settings
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,95}\Z")
@@ -120,8 +121,38 @@ def builtins():
         "H.264 MP4",
         "PNG",
         {"mp4": ["png", "image/png"]},
-        {"time_ms": integer("Milliseconds from the first displayed frame.", 0)},
+        {
+            "time_ms": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Milliseconds from the first displayed frame. Fractional offsets are supported.",
+            }
+        },
         ["time_ms"],
+    )
+    cuts = Task(
+        "video_detect_cuts",
+        "Find video cuts",
+        "List the first frame of each detected hard cut with a timestamp for frame extraction.",
+        "H.264 MP4",
+        "JSON cut list",
+        {"mp4": ["json", "application/json"]},
+    )
+    subtitles = Task(
+        "media_generate_subtitles",
+        "Generate English subtitles",
+        "Transcribe English speech into editable, timed subtitles. Up to three minutes of audio.",
+        "PCM WAV, MP3 or H.264 MP4 with AAC or MP3 audio",
+        "SubRip (SRT)",
+        dict.fromkeys(("wav", "mp3", "mp4"), ("srt", "application/x-subrip")),
+        {
+            "language": {
+                "type": "string",
+                "enum": ["en"],
+                "default": "en",
+                "description": "Spoken language. English is currently supported.",
+            }
+        },
     )
     doc = Task(
         "document_to_pdf",
@@ -133,7 +164,9 @@ def builtins():
     )
     return [
         Provider("image", "a_toolbox.providers.image:run", [image]),
-        Provider("media", "a_toolbox.providers.media:run", [audio, video]),
+        Provider(
+            "media", "a_toolbox.providers.media:run", [audio, video, cuts, subtitles]
+        ),
         Provider("documents", "a_toolbox.providers.documents:run", [doc]),
     ]
 
@@ -354,13 +387,13 @@ class Registry:
                 exe = settings.executable(name)
                 if not exe:
                     return missing(
-                        ["audio_trim", "video_frame"],
+                        [task.name for task in declaration.tasks],
                         f"Install FFmpeg with ffprobe or set engines.{name}.",
                     )
                 version = probe(exe, "-version").split()
                 if len(version) < 3 or version[:2] != [name, "version"]:
                     return missing(
-                        ["audio_trim", "video_frame"],
+                        [task.name for task in declaration.tasks],
                         f"Set engines.{name} to a working {name} executable.",
                     )
                 self.engines[name] = exe
@@ -410,6 +443,39 @@ class Registry:
                         "Use an FFmpeg build with H.264 decoding, PNG encoding and frame selection.",
                     )
                 )
+            if (
+                "h264" not in decoders
+                or not {
+                    "setpts",
+                    "settb",
+                    "scale",
+                    "format",
+                    "scdet",
+                    "signalstats",
+                    "metadata",
+                }
+                <= filters
+            ):
+                states.update(
+                    missing(
+                        ["video_detect_cuts"],
+                        "Use an FFmpeg build with H.264 decoding, scdet and signalstats.",
+                    )
+                )
+            if not (
+                {"aresample", "asetpts"} <= filters
+                and "pcm_s16le" in encoders
+                and "aac" in decoders
+                and {"mp3", "mp3float"} & decoders
+            ):
+                states.update(
+                    missing(
+                        ["media_generate_subtitles"],
+                        "Use FFmpeg with AAC and MP3 decoding, audio resampling and PCM WAV encoding.",
+                    )
+                )
+            elif hint := self._speech_setup(settings):
+                states.update(missing(["media_generate_subtitles"], hint))
             return states
         else:
             tasks = [task.name for task in declaration.tasks]
@@ -419,6 +485,41 @@ class Registry:
                     return missing(tasks, f"Install {engine} or set engines.{engine}.")
                 self.engines[engine] = executable
         return {}
+
+    def _speech_setup(self, settings):
+        exe = settings.executable("whisper-cli")
+        hint = "Install whisper.cpp with whisper-cli or set engines.whisper-cli."
+        if not exe:
+            return hint
+        try:
+            version = re.search(
+                r"whisper\.cpp version:\s*(\S+)", probe(exe, "--version")
+            )
+            help_text = probe(exe, "--help")
+        except (OSError, subprocess.SubprocessError):
+            return hint
+        if not version or not all(
+            flag in help_text
+            for flag in (
+                "--output-json",
+                "--output-file",
+                "--max-len",
+                "--split-on-word",
+                "--suppress-nst",
+                "--no-gpu",
+            )
+        ):
+            return "Use a compatible whisper.cpp CLI. The qualified version is 1.9.6."
+        name = settings.speech_model
+        pack = models.PACKS[name]
+        path = settings.model_directory / pack.filename
+        if not models.verified(path, pack):
+            return f"Install verified weights with a-toolbox models install {name}."
+        self.speech_model = path
+        self.engines["whisper-cli"] = exe
+        self.versions["whisper.cpp"] = version[1]
+        self.versions["speech_model"] = name
+        return None
 
     def status(self):
         return {

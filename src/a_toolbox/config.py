@@ -8,6 +8,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import models
+
 ENGINE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,95}\Z")
 
 
@@ -25,6 +27,8 @@ class Settings:
     enabled: frozenset[str] = frozenset({"image", "media", "documents"})
     engine_paths: dict[str, str] = field(default_factory=dict)
     limits: Limits = field(default_factory=Limits)
+    model_directory: Path = field(default_factory=models.default_directory)
+    speech_model: str = models.DEFAULT
 
     @classmethod
     def load(cls, workspace: Path, config: Path | None = None):
@@ -38,7 +42,7 @@ class Settings:
             config = local
         with config.open("rb") as stream:
             data = tomllib.load(stream)
-        if data.keys() - {"enabled", "engines", "limits"}:
+        if data.keys() - {"enabled", "engines", "limits", "models"}:
             raise ValueError("Unknown A-Toolbox configuration key.")
         enabled = data.get("enabled", list(cls.enabled))
         if not isinstance(enabled, list) or not all(
@@ -64,7 +68,22 @@ class Settings:
                 raise ValueError(f"{key} must be positive and finite.")
             if key != "timeout_seconds" and type(value) is not int:
                 raise ValueError(f"{key} must be an integer.")
-        return cls(root, frozenset(enabled), engines, limits)
+        model_config = data.get("models", {})
+        if not isinstance(model_config, dict) or model_config.keys() - {
+            "directory",
+            "speech",
+        }:
+            raise ValueError("Unknown setting in [models].")
+        name = model_config.get("speech", models.DEFAULT)
+        if not isinstance(name, str) or name not in models.PACKS:
+            raise ValueError("Select a supported speech model in [models].")
+        directory = models.default_directory()
+        if "directory" in model_config:
+            path = model_config["directory"]
+            if not isinstance(path, str) or not path.strip():
+                raise ValueError("models.directory must be a directory path.")
+            directory = (config.parent / path).resolve()
+        return cls(root, frozenset(enabled), engines, limits, directory, name)
 
     def executable(self, name: str) -> str | None:
         if name in self.engine_paths:

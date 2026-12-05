@@ -35,6 +35,7 @@ class WorkerContext:
     max_pixels: int
     max_output_bytes: int
     writer_profile: str | None = None
+    speech_model: str | None = None
 
 
 @dataclass(frozen=True)

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "a-toolbox"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local, composable asset exports for AI agents"
 readme = "README.md"
 requires-python = ">=3.11"

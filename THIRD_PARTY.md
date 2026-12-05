@@ -1,6 +1,6 @@
 # License and third-party components
 
-A-Toolbox's original Python, HTML, examples, documentation and synthetic test fixtures are licensed under Apache-2.0. The license text is in LICENSE. The test data was generated for this project. The media features and office examples use open file formats.
+A-Toolbox's original Python, HTML, examples, documentation and synthetic test fixtures are licensed under Apache-2.0. The license text is in LICENSE. The spoken-video fixture includes a public-domain excerpt of John F. Kennedy's 1961 inaugural address. The fixture notes identify the recording, transcript and how to rebuild the clip. [Recording provenance](tests/fixtures/spoken/README.md)
 
 The Python package declares its dependencies and includes the task catalog. Installers obtain dependencies separately under their upstream terms. The lockfile records the resolved versions.
 
@@ -14,6 +14,7 @@ The Python package declares its dependencies and includes the task catalog. Inst
 | Pillow | Optional image processing. [Upstream license](https://pillow.readthedocs.io/en/stable/about.html#license) |
 | pypdf and defusedxml | Optional PDF validation and office-package parsing. [pypdf license](https://github.com/py-pdf/pypdf/blob/main/LICENSE) and [defusedxml license](https://github.com/tiran/defusedxml/blob/main/LICENSE) |
 | FFmpeg and ffprobe | Separately installed media tools. License terms depend on the selected build. [FFmpeg legal information](https://ffmpeg.org/legal.html) |
+| whisper.cpp and Whisper weights | The optional local recognizer and quantized models are installed separately. The engine, original weights and converted weights identify the MIT license. [Engine license](https://github.com/ggml-org/whisper.cpp/blob/v1.9.6/LICENSE) · [Original weights](https://github.com/openai/whisper#license) · [Pinned conversion](https://huggingface.co/ggerganov/whisper.cpp/blob/5359861c739e955e79d9a303bcbc70fb988958b1/README.md) |
 | LibreOffice Writer | Separately installed document renderer. [LibreOffice licenses](https://www.libreoffice.org/about-us/licenses/) |
 
 The fixture generator uses python-docx, odfpy, Pillow and an FFmpeg build with an H.264 encoder. The office fixtures request Liberation Sans by name. PDF layout testing additionally uses Poppler. [Liberation Fonts](https://github.com/liberationfonts/liberation-fonts), [Poppler](https://poppler.freedesktop.org/)

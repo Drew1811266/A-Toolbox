@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Example independently installed text export for A-Toolbox"
 requires-python = ">=3.11"
 license = "Apache-2.0"
-dependencies = ["a-toolbox>=0.1,<0.2"]
+dependencies = ["a-toolbox>=0.1,<0.3"]
 
 [project.entry-points."a_toolbox.providers"]
 text_stats = "a_toolbox_text_stats:provider"
