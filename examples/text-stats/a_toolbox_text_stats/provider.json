@@ -1,0 +1,19 @@
+{
+  "api_major": 1,
+  "handler": "a_toolbox_text_stats:run",
+  "operations": [
+    {
+      "name": "text_count",
+      "title": "Count text",
+      "description": "Count Unicode characters and lines in a UTF-8 text file.",
+      "input_label": "UTF-8 TXT",
+      "output_label": "JSON",
+      "formats": {
+        "txt": [
+          "json",
+          "application/json"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+"""Operator-owned project configuration. Workspaces passed by the agent never select executables."""
+
+import math
+import os
+import shutil
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Limits:
+    timeout_seconds: float = 90
+    max_input_bytes: int = 256 * 1024 * 1024
+    max_output_bytes: int = 128 * 1024 * 1024
+    max_pixels: int = 40_000_000
+
+
+@dataclass(frozen=True)
+class Settings:
+    workspace: Path
+    enabled: frozenset[str] = frozenset({"image", "media", "documents"})
+    engine_paths: dict[str, str] = field(default_factory=dict)
+    limits: Limits = field(default_factory=Limits)
+
+    @classmethod
+    def load(cls, workspace: Path, config: Path | None = None):
+        root = workspace.resolve(strict=True)
+        if not root.is_dir():
+            raise ValueError("Workspace must be an existing directory.")
+        if config is None:
+            local = Path.cwd() / ".a-toolbox.local.toml"
+            if not local.is_file():
+                return cls(root)
+            config = local
+        with config.open("rb") as stream:
+            data = tomllib.load(stream)
+        if data.keys() - {"enabled", "engines", "limits"}:
+            raise ValueError("Unknown A-Toolbox configuration key.")
+        enabled = data.get("enabled", list(cls.enabled))
+        if not isinstance(enabled, list) or not all(
+            isinstance(p, str) and p for p in enabled
+        ):
+            raise ValueError("enabled must be a list of provider IDs.")
+        engines = {}
+        for name, value in data.get("engines", {}).items():
+            if (
+                name not in {"ffmpeg", "ffprobe", "soffice"}
+                or not isinstance(value, str)
+                or not value
+            ):
+                raise ValueError("Invalid executable in [engines].")
+            engines[name] = str((config.parent / value).resolve())
+        limits = Limits(**data.get("limits", {}))
+        for key, value in vars(limits).items():
+            if (
+                type(value) not in (int, float)
+                or not math.isfinite(value)
+                or value <= 0
+            ):
+                raise ValueError(f"{key} must be positive and finite.")
+            if key != "timeout_seconds" and type(value) is not int:
+                raise ValueError(f"{key} must be an integer.")
+        return cls(root, frozenset(enabled), engines, limits)
+
+    def executable(self, name: str) -> str | None:
+        if name in self.engine_paths:
+            target = Path(self.engine_paths[name])
+            return (
+                str(target) if target.is_file() and os.access(target, os.X_OK) else None
+            )
+        commands = (
+            ("soffice.com", "soffice")
+            if name == "soffice" and os.name == "nt"
+            else (name,)
+        )
+        for command in commands:
+            if found := shutil.which(command):
+                return str(Path(found).resolve())
+        if name == "soffice" and os.name == "nt":
+            target = (
+                Path(os.environ.get("ProgramFiles", "C:/Program Files"))
+                / "LibreOffice/program/soffice.com"
+            )
+            if target.is_file():
+                return str(target)
+        return None

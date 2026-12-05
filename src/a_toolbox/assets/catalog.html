@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Supported tasks · A-Toolbox</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      color: #202a26;
+      background: #f7f8f5;
+      line-height: 1.5;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 74rem; margin: 0 auto; padding: 3.5rem 3rem; }
+    .brand {
+      margin: 0 0 2.75rem;
+      padding-inline-start: .65rem;
+      border-inline-start: .25rem solid #357454;
+      font-size: 1rem;
+      font-weight: 700;
+      line-height: 1.15;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(2rem, 4vw, 3rem);
+      line-height: 1.1;
+      letter-spacing: -.04em;
+    }
+    .note { margin: .75rem 0 1.75rem; color: #505e56; }
+    .catalog {
+      background: #fff;
+      border: 1px solid #ccd4cc;
+      border-radius: .75rem;
+      overflow: hidden;
+    }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: 1.1rem 1.25rem; vertical-align: top; }
+    thead { background: #eaf0e9; }
+    thead th { padding-block: .7rem; color: #405447; font-size: .85rem; font-weight: 600; }
+    tbody tr { border-top: 1px solid #dce1db; }
+    tbody th { width: 35%; font-size: 1.05rem; font-weight: 650; }
+    tbody td { font-size: .95rem; }
+    .detail, .hint { display: block; margin-top: .2rem; color: #526057; font-size: .875rem; font-weight: 400; }
+    .status { display: inline-flex; align-items: center; gap: .45rem; color: #265c40; font-weight: 650; }
+    .status::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; }
+    .setup { color: #805213; }
+    .mobile-label { display: none; }
+
+    @media (max-width: 45rem) {
+      main { padding: 2rem 1rem; }
+      .brand { margin-bottom: 1.75rem; }
+      table, tbody, tr { display: block; }
+      thead {
+        position: absolute;
+        width: 1px; height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+      tbody tr { padding: 1rem; }
+      tbody tr:first-child { border-top: 0; }
+      tbody th { display: block; width: auto; padding: 0 0 .65rem; }
+      tbody td {
+        display: grid;
+        grid-template-columns: 6rem minmax(0, 1fr);
+        gap: .5rem;
+        padding: .12rem 0;
+      }
+      .mobile-label { display: inline; color: #526057; font-size: .875rem; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="brand">A-Toolbox</p>
+    <h1 id="title">Supported tasks</h1>
+    <p class="note" id="availability-note">Availability checked <time datetime="$timestamp">$checked</time></p>
+    <div class="catalog">
+      <table role="table" aria-labelledby="title" aria-describedby="availability-note">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">Task</th>
+            <th scope="col" role="columnheader">Input</th>
+            <th scope="col" role="columnheader">Output</th>
+            <th scope="col" role="columnheader">Availability</th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+$rows
+        </tbody>
+      </table>
+    </div>
+    $issues
+  </main>
+</body>
+</html>

@@ -1,0 +1,34 @@
+{
+  "portrait.jpg": {
+    "sha256": "174c6f9bd093b3d117150526d9849018c76ef3a6cdb379a7e96e829c80ab1784",
+    "expected": "EXIF orientation 6, 4000 x 3000, red upper-left before orientation"
+  },
+  "alpha.png": {
+    "sha256": "8ebedcabb16a270fb1dddde66b2d3e392ebd3890dec5894042d75d0ef4734b26",
+    "expected": "1200 x 600, transparent upper-left"
+  },
+  "interview.wav": {
+    "sha256": "ca6213a13098de89a84ab99b8e0e7f47f64115ce384f53192e8f2cd6b96fd02a",
+    "expected": "48 kHz mono, 16 s, tone starts at sample 336000"
+  },
+  "interview.mp3": {
+    "sha256": "07573a2d3b3fdad14a7c87c9fc2b7fa47aad1ff10032e9187c93b3530299f75a",
+    "expected": "MP3 of the same recording"
+  },
+  "numbered.mp4": {
+    "sha256": "95259405bb5ab85c31b2b4bc1a207253444eab774ff2f30b8d8a7eb5a3abb21d",
+    "expected": "25 Hz, 800 x 450, zero-based frame 300 at 12 s"
+  },
+  "variable.mp4": {
+    "sha256": "4a219119ceea5cb224883cf54bf5ab0506ad2fb6c05f6b0ee0adb7e578e21b54",
+    "expected": "Frame times 0, 80, 200 ms with markers 0, 2, 5"
+  },
+  "brief.docx": {
+    "sha256": "04c8bd3743372578e320e9029ae47ef744c7a16f9cbbb9c7b77154a51f5c5ac2",
+    "expected": "Two pages, table, green image, second page marker; Liberation Sans"
+  },
+  "brief.odt": {
+    "sha256": "516311d001cd729e4188ab7ec901466ede5d93142a331d5b280362581397cb18",
+    "expected": "Two pages, table, green image, second page marker; Liberation Sans"
+  }
+}

@@ -1,0 +1,72 @@
+# A-Toolbox
+
+A-Toolbox lets an AI agent transform files in one local workspace. The agent calls a named MCP tool and receives a path it can pass to another tool. Originals stay in place. Every successful call creates a new file under `exports/`.
+
+| Task | Input | Result |
+| --- | --- | --- |
+| `image_resize(path, max_edge_px)` | Still JPEG or PNG | The same format, fitted to the longest edge. Applies EXIF orientation, keeps transparency and avoids enlarging a small image. |
+| `audio_trim(path, start_ms, end_ms)` | Mono or stereo PCM WAV or MP3 | A 16-bit PCM WAV at the decoded sample rate. The start is inclusive and the end is exclusive. |
+| `video_frame(path, time_ms)` | H.264 video in MP4 | A PNG of the first displayed frame at or after the requested offset from the first frame. Returns its actual timestamp. |
+| `document_to_pdf(path)` | Self-contained DOCX or ODT | A PDF rendered by local LibreOffice Writer, with a verified page count. Pagination depends on installed fonts. |
+
+## Open the task catalog
+
+From the project root, with Python 3.11 or later and uv installed, run
+
+```sh
+uv sync --locked --extra image --extra documents
+uv run --no-sync a-toolbox tasks
+```
+
+The second command checks the installation and opens a local HTML file in your default browser. Each row gives the input, output and current availability. Run it again after changing the installation. Use `tasks --no-open` to print the path or `status` to print the same registry as JSON. The catalog works offline and with an empty asset folder.
+
+Pillow supplies image resizing. Audio and video need matching local FFmpeg and ffprobe executables with the listed codecs. Document export needs LibreOffice Writer as well as the Python documents extra. You can start with just `uv sync --locked --extra image` and add engines later. See the tested builds in the [compatibility record](docs/evaluation/compatibility.md). [FFmpeg downloads](https://ffmpeg.org/download.html) · [LibreOffice downloads](https://www.libreoffice.org/download/download-libreoffice/)
+
+## Use the tools from Codex
+
+Open this repository as a trusted project in your existing Codex app. The project configuration starts `uv run --no-sync a-toolbox serve` over stdio. Start a project chat after setup so the host discovers the server. [Project MCP configuration](.codex/config.toml) · [Codex MCP setup](https://developers.openai.com/codex/mcp/)
+
+Try asking, “Take the frame at 12 seconds from `tests/fixtures/assets/numbered.mp4`, then resize that frame to 640 pixels on its longest edge. Give me the final path.” The first call returns an `output.path` like `exports/<job-id>/numbered.png`. The agent supplies that exact string as `path` to `image_resize`. The fixture produces a 640 × 360 PNG of frame 300.
+
+Other local MCP hosts can launch `a-toolbox serve --workspace /absolute/path/to/assets`. Launch from the configured project directory or pass an absolute `--config` path. Install with `python -m pip install -e ".[image,documents]"` if using a Python virtual environment directly. `toolbox_status` is always available. MCP advertises the export tools that are ready at server startup.
+
+## Configure a workspace
+
+The launch directory is the default workspace. Each command also accepts `--workspace`. Source paths are relative to the workspace and successful outputs use `exports/<job-id>/<filename>`. The runtime validates paths, snapshots the input, checks the output and publishes atomically on the same filesystem. A retry receives a new job ID.
+
+An optional `.a-toolbox.local.toml` in the launch directory selects providers, executables and limits. Relative executable paths in an operator-supplied config are resolved against that file's directory. Omit the `engines` section to use executables found on PATH or the standard Windows Writer installation.
+
+```toml
+enabled = ["image", "media", "documents"]
+
+[limits]
+timeout_seconds = 90
+max_input_bytes = 268435456
+max_output_bytes = 134217728
+max_pixels = 40000000
+```
+
+Use `engines.ffmpeg`, `engines.ffprobe` and `engines.soffice` for custom installations. Each server runs one export at a time. A concurrent request gets a retryable `busy` error. The other common error codes include `invalid_range`, `unsupported_format`, `dependency_unavailable`, `size_limit` and `timeout`. Self-contained office packages with macros, external relationships (including external hyperlinks) or linked objects receive `external_content`. Engine processing runs locally under the user's OS permissions.
+
+## Add a plug-in
+
+The example is a separately installable package that counts lines and Unicode characters in a UTF-8 file and exports JSON. Install it into the toolbox environment, then add `"text_stats"` to the config's `enabled` list. Reopen the catalog and restart the MCP server to discover `text_count`. [Example provider](examples/text-stats)
+
+```sh
+uv pip install --no-deps ./examples/text-stats
+uv run --no-sync a-toolbox tasks
+```
+
+Interface major 1 uses the `a_toolbox.providers` Python entry-point group. The entry point names a packaged JSON descriptor containing operation IDs, display fields, input schemas, format mappings and a handler. On a call, the worker passes the operation, source snapshot, output path, validated parameters and limits to the trusted handler. The handler writes and reopens its candidate and returns a `Product`. The runtime owns publication. [Descriptor](examples/text-stats/a_toolbox_text_stats/provider.json) · [Handler](examples/text-stats/a_toolbox_text_stats/__init__.py) · [Runtime contract](src/a_toolbox/contracts.py)
+
+## Run the checks
+
+```sh
+uv sync --locked --extra test
+uv run --no-sync python -m pytest -q
+uv run --no-sync python tests/acceptance.py
+```
+
+The regular suite skips engine-dependent checks when the corresponding provider is unavailable. Set `ATOOLBOX_REQUIRE_ALL=1` to require all three providers. The acceptance script uses the project's actual MCP launch command and writes verified examples into this workspace's `exports/`. Installing Poppler's `pdftoppm` enables the page-layout comparison in the document tests. [Engine evaluation](docs/evaluation/engine-fit.md) · [Compatibility and outstanding qualification](docs/evaluation/compatibility.md)
+
+Original code, documentation and fixtures are licensed under Apache-2.0. [License](LICENSE) · [Third-party components](THIRD_PARTY.md)

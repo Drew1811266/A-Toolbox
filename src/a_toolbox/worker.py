@@ -1,0 +1,180 @@
+"""The worker waits for a private job description before loading provider code."""
+
+import asyncio
+import importlib
+import json
+import os
+import signal
+import subprocess
+import sys
+from contextlib import suppress
+from dataclasses import asdict
+from pathlib import Path
+
+from .contracts import Product, ToolError, WorkerContext
+
+
+def perform(payload):
+    module, func = payload["handler"].split(":")
+    handler = getattr(importlib.import_module(module), func)
+    result = handler(
+        payload["operation"],
+        Path(payload["source"]),
+        Path(payload["output"]),
+        payload["arguments"],
+        WorkerContext(**payload["context"]),
+    )
+    if not isinstance(result, Product):
+        raise ToolError(
+            "invalid_output", "The provider returned an invalid result descriptor."
+        )
+    return asdict(result)
+
+
+def main():
+    try:
+        report = {"product": perform(json.load(sys.stdin.buffer))}
+    except ToolError as exc:
+        report = {"error": exc.as_dict()}
+    except (ImportError, FileNotFoundError) as exc:
+        report = {
+            "error": ToolError(
+                "dependency_unavailable",
+                f"Worker dependency unavailable: {exc}",
+                "Check the provider installation.",
+            ).as_dict()
+        }
+    except Exception as exc:  # noqa: BLE001 - a plug-in failure must remain a structured worker result
+        print(f"Provider failed ({type(exc).__name__}): {exc}", file=sys.stderr)
+        report = {
+            "error": ToolError(
+                "conversion_failed", "The provider could not finish the export."
+            ).as_dict()
+        }
+    sys.stdout.buffer.write(json.dumps(report, allow_nan=False).encode("utf-8"))
+
+
+def windows_job(pid):
+    import win32api
+    import win32con
+    import win32job
+
+    job = win32job.CreateJobObject(None, "")
+    try:
+        info = win32job.QueryInformationJobObject(
+            job, win32job.JobObjectExtendedLimitInformation
+        )
+        info["BasicLimitInformation"]["LimitFlags"] |= (
+            win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        )
+        win32job.SetInformationJobObject(
+            job, win32job.JobObjectExtendedLimitInformation, info
+        )
+        proc = win32api.OpenProcess(
+            win32con.PROCESS_SET_QUOTA | win32con.PROCESS_TERMINATE, False, pid
+        )
+        try:
+            win32job.AssignProcessToJobObject(job, proc)
+        finally:
+            proc.Close()
+        return job
+    except BaseException:
+        job.Close()
+        raise
+
+
+async def supervise(payload, folder, timeout, max_output):
+    """Contain the worker tree before releasing its stdin; close the tree on every exit."""
+    import anyio
+
+    result_file = folder / "worker-result.json"
+    log_file = folder / "worker.log"
+    output = Path(payload["output"])
+    options = (
+        {"creationflags": subprocess.CREATE_NO_WINDOW}
+        if os.name == "nt"
+        else {"start_new_session": True}
+    )
+    with result_file.open("wb") as report, log_file.open("wb") as log:
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "a_toolbox.worker",
+            cwd=folder,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=report,
+            stderr=log,
+            **options,
+        )
+        job = None
+        try:
+            if os.name == "nt":
+                job = windows_job(process.pid)
+            process.stdin.write(json.dumps(payload).encode("utf-8"))
+            await process.stdin.drain()
+            process.stdin.close()
+            async with asyncio.timeout(timeout):
+                while True:
+                    # Writer and some plug-ins use a temporary filename before the final one.
+                    with os.scandir(output.parent) as entries:
+                        written = 0
+                        for entry in entries:
+                            try:
+                                if entry.is_file(follow_symlinks=False):
+                                    written += entry.stat(follow_symlinks=False).st_size
+                            except FileNotFoundError:
+                                continue  # A converter may rename its temporary file during this scan.
+                    if written > max_output:
+                        raise ToolError(
+                            "size_limit", "The export exceeds the output size limit."
+                        )
+                    if (
+                        result_file.stat().st_size > 262144
+                        or log_file.stat().st_size > 2097152
+                    ):
+                        raise ToolError(
+                            "size_limit",
+                            "The provider exceeded its diagnostic output limit.",
+                        )
+                    try:
+                        await asyncio.wait_for(process.wait(), 0.075)
+                        break
+                    except TimeoutError:
+                        continue
+        except TimeoutError as exc:
+            raise ToolError(
+                "timeout",
+                "The conversion exceeded its time limit.",
+                "Try a shorter or smaller input.",
+            ) from exc
+        finally:
+            if os.name == "nt":
+                if job is not None:
+                    job.Close()
+                elif process.returncode is None:
+                    process.kill()
+            else:
+                with suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
+            with anyio.CancelScope(shield=True):
+                await process.wait()
+    if process.returncode or result_file.stat().st_size > 262144:
+        raise ToolError("worker_failed", "The conversion worker stopped unexpectedly.")
+    try:
+        result = json.loads(result_file.read_bytes())
+        if "error" in result:
+            raise ToolError(**result["error"])
+        product = Product(**result["product"])
+        if not isinstance(product.properties, dict) or not all(
+            isinstance(s, str) and s for s in (product.engine, product.version)
+        ):
+            raise ValueError("Invalid result type.")
+        return product
+    except (ValueError, TypeError, KeyError) as exc:
+        raise ToolError(
+            "invalid_output", "The provider returned an invalid result."
+        ) from exc
+
+
+if __name__ == "__main__":
+    main()

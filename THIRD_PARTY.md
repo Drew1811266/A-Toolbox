@@ -1,0 +1,19 @@
+# License and third-party components
+
+A-Toolbox's original Python, HTML, examples, documentation and synthetic test fixtures are licensed under Apache-2.0. The license text is in LICENSE. The test data was generated for this project. The media features and office examples use open file formats.
+
+The Python package declares its dependencies and includes the task catalog. Installers obtain dependencies separately under their upstream terms. The lockfile records the resolved versions.
+
+| Component | Role and upstream terms |
+| --- | --- |
+| MCP Python SDK | Agent transport. [Upstream license](https://github.com/modelcontextprotocol/python-sdk/blob/main/LICENSE) |
+| AnyIO | Cancellation and worker cleanup. [Upstream license](https://github.com/agronholm/anyio/blob/master/LICENSE) |
+| jsonschema | Tool parameter validation. [Upstream license](https://github.com/python-jsonschema/jsonschema/blob/main/COPYING) |
+| filelock | Workspace job locks. [Upstream license](https://github.com/tox-dev/filelock/blob/main/LICENSE) |
+| pywin32 | Windows process containment. [Upstream license](https://github.com/mhammond/pywin32/blob/main/Pythonwin/License.txt) |
+| Pillow | Optional image processing. [Upstream license](https://pillow.readthedocs.io/en/stable/about.html#license) |
+| pypdf and defusedxml | Optional PDF validation and office-package parsing. [pypdf license](https://github.com/py-pdf/pypdf/blob/main/LICENSE) and [defusedxml license](https://github.com/tiran/defusedxml/blob/main/LICENSE) |
+| FFmpeg and ffprobe | Separately installed media tools. License terms depend on the selected build. [FFmpeg legal information](https://ffmpeg.org/legal.html) |
+| LibreOffice Writer | Separately installed document renderer. [LibreOffice licenses](https://www.libreoffice.org/about-us/licenses/) |
+
+The fixture generator uses python-docx, odfpy, Pillow and an FFmpeg build with an H.264 encoder. The office fixtures request Liberation Sans by name. PDF layout testing additionally uses Poppler. [Liberation Fonts](https://github.com/liberationfonts/liberation-fonts), [Poppler](https://poppler.freedesktop.org/)

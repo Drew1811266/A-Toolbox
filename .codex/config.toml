@@ -1,0 +1,5 @@
+[mcp_servers.a_toolbox]
+command = "uv"
+args = ["run", "--no-sync", "a-toolbox", "serve"]
+startup_timeout_sec = 45
+tool_timeout_sec = 120

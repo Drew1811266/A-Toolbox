@@ -1,0 +1,377 @@
+"""One catalog drives MCP discovery, human-readable status and worker selection."""
+
+import json
+import re
+import subprocess
+import tempfile
+from collections import Counter
+from dataclasses import dataclass, field
+from importlib import metadata, util
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError
+
+from .config import Settings
+
+NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,95}\Z")
+EXTENSION = re.compile(r"[a-z0-9]{1,12}\Z")
+MODULE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*\Z")
+
+
+@dataclass
+class Task:
+    name: str
+    title: str
+    description: str
+    input_label: str
+    output_label: str
+    formats: dict
+    parameters: dict = field(default_factory=dict)
+    required: list[str] = field(default_factory=list)
+
+    @property
+    def input_schema(self):
+        return {
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "File path relative to this workspace.",
+                },
+                **self.parameters,
+            },
+            "required": ["path", *self.required],
+            "additionalProperties": False,
+        }
+
+
+@dataclass
+class Provider:
+    id: str
+    handler: str
+    tasks: list[Task]
+    api_major: int = 1
+
+
+@dataclass
+class Row:
+    provider: Provider
+    task: Task
+    state: str
+    hint: str
+
+    def public(self):
+        task = self.task
+        return {
+            "provider": self.provider.id,
+            "id": task.name,
+            "name": task.title,
+            "description": task.description,
+            "input": task.input_label,
+            "output": task.output_label,
+            "state": self.state,
+            "hint": self.hint,
+        }
+
+
+def builtins():
+    def integer(label, minimum):
+        return {"type": "integer", "minimum": minimum, "description": label}
+
+    image = Task(
+        "image_resize",
+        "Resize an image",
+        "Fit the longest edge to a pixel limit.",
+        "Still JPEG or PNG",
+        "Same as input",
+        {
+            "jpg": ["jpg", "image/jpeg"],
+            "jpeg": ["jpeg", "image/jpeg"],
+            "png": ["png", "image/png"],
+        },
+        {
+            "max_edge_px": integer(
+                "Maximum edge in pixels. Smaller images keep their size.", 1
+            )
+        },
+        ["max_edge_px"],
+    )
+    audio = Task(
+        "audio_trim",
+        "Trim audio",
+        "Save a time range from a mono or stereo recording.",
+        "PCM WAV or MP3",
+        "16-bit PCM WAV",
+        dict.fromkeys(("wav", "mp3"), ("wav", "audio/wav")),
+        {
+            "start_ms": integer("Inclusive start in milliseconds.", 0),
+            "end_ms": integer("Exclusive end in milliseconds.", 0),
+        },
+        ["start_ms", "end_ms"],
+    )
+    video = Task(
+        "video_frame",
+        "Extract a video frame",
+        "Save the first frame at or after a chosen timestamp.",
+        "H.264 MP4",
+        "PNG",
+        {"mp4": ["png", "image/png"]},
+        {"time_ms": integer("Milliseconds from the first displayed frame.", 0)},
+        ["time_ms"],
+    )
+    doc = Task(
+        "document_to_pdf",
+        "Export a document to PDF",
+        "Render the pages using local fonts.",
+        "DOCX or ODT",
+        "PDF",
+        dict.fromkeys(("docx", "odt"), ("pdf", "application/pdf")),
+    )
+    return [
+        Provider("image", "a_toolbox.providers.image:run", [image]),
+        Provider("media", "a_toolbox.providers.media:run", [audio, video]),
+        Provider("documents", "a_toolbox.providers.documents:run", [doc]),
+    ]
+
+
+def read_extension(ep) -> Provider:
+    # The entry point locates package data; loading metadata never imports the provider's code.
+    if not MODULE.fullmatch(ep.value) or not NAME.fullmatch(ep.name):
+        raise ValueError("Invalid provider entry point.")
+    module, stem = ep.value.split(":")
+    parts = module.split(".")
+    relative = Path(*parts) / (stem + ".json")
+    descriptor = Path(ep.dist.locate_file(relative))
+    if not descriptor.is_file():  # Editable packages may use an import hook.
+        spec = util.find_spec(parts[0])
+        locations = spec.submodule_search_locations if spec else ()
+        descriptor = next(
+            (
+                Path(p).joinpath(*parts[1:], stem + ".json")
+                for p in locations or ()
+                if Path(p).joinpath(*parts[1:], stem + ".json").is_file()
+            ),
+            descriptor,
+        )
+    if descriptor.stat().st_size > 256 * 1024:
+        raise ValueError("Provider descriptor exceeds 256 KiB.")
+    data = json.loads(descriptor.read_text(encoding="utf-8"))
+    if not MODULE.fullmatch(data["handler"]):
+        raise ValueError("Invalid provider handler.")
+    tasks = [Task(**item) for item in data["operations"]]
+    for task in tasks:
+        if not NAME.fullmatch(task.name) or not all(
+            isinstance(s, str) and s
+            for s in (task.title, task.description, task.input_label, task.output_label)
+        ):
+            raise ValueError("Invalid operation name or display fields.")
+        if (
+            not task.formats
+            or "path" in task.parameters
+            or set(task.required) - task.parameters.keys()
+        ):
+            raise ValueError("Invalid operation formats or parameters.")
+        for ext, output in task.formats.items():
+            if (
+                not EXTENSION.fullmatch(ext)
+                or not isinstance(output, list)
+                or len(output) != 2
+            ):
+                raise ValueError("Invalid format mapping.")
+            if (
+                not EXTENSION.fullmatch(output[0])
+                or not isinstance(output[1], str)
+                or "/" not in output[1]
+            ):
+                raise ValueError("Invalid output format.")
+        try:
+            Draft202012Validator.check_schema(task.input_schema)
+        except SchemaError as exc:
+            raise ValueError(f"Invalid schema for {task.name}: {exc.message}") from exc
+    return Provider(ep.name, data["handler"], tasks, data["api_major"])
+
+
+def probe(executable: str, *args: str) -> str:
+    result = subprocess.run(
+        [executable, *args],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        timeout=8,
+        check=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    return result.stdout.decode("utf-8", "replace")
+
+
+class Registry:
+    def __init__(self, settings: Settings):
+        self.engines = {}
+        self.versions = {}
+        self.issues = []
+        self.rows = []
+        providers = builtins()
+        for ep in sorted(
+            metadata.entry_points(group="a_toolbox.providers"),
+            key=lambda e: (e.name, e.value),
+        ):
+            try:
+                providers.append(read_extension(ep))
+            except (
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                AttributeError,
+                ImportError,
+            ) as exc:
+                self.issues.append(
+                    {
+                        "provider": ep.name,
+                        "reason": f"Cannot read provider descriptor: {exc}",
+                    }
+                )
+        ids = Counter(p.id for p in providers)
+        names = Counter(
+            t.name
+            for p in providers
+            if p.id in settings.enabled and p.api_major == 1
+            for t in p.tasks
+        )
+        for p in providers:
+            states = {}
+            if p.id in settings.enabled and ids[p.id] == 1 and p.api_major == 1:
+                try:
+                    states = self._check(p.id, settings)
+                except (OSError, subprocess.SubprocessError, ValueError) as exc:
+                    states = {
+                        t.name: (
+                            "Unavailable",
+                            f"Check {p.id} engine configuration ({type(exc).__name__}).",
+                        )
+                        for t in p.tasks
+                    }
+            for task in p.tasks:
+                state, hint = states.get(task.name, ("Ready", ""))
+                if ids[p.id] != 1:
+                    state, hint = (
+                        "Unavailable",
+                        "Duplicate provider ID. Configure a unique provider.",
+                    )
+                elif p.api_major != 1:
+                    state, hint = (
+                        "Unavailable",
+                        "Install a provider compatible with interface major 1.",
+                    )
+                elif p.id not in settings.enabled:
+                    state, hint = (
+                        "Disabled",
+                        f"Enable the {p.id} provider in project configuration.",
+                    )
+                elif names[task.name] > 1 or task.name == "toolbox_status":
+                    state, hint = "Unavailable", f"Conflicting tool name {task.name}."
+                self.rows.append(Row(p, task, state, hint))
+        self.ready = {row.task.name: row for row in self.rows if row.state == "Ready"}
+
+    def _check(self, provider: str, settings: Settings):
+        def missing(names, hint):
+            return {name: ("Needs setup", hint) for name in names}
+
+        if provider == "image":
+            if util.find_spec("PIL") is None:
+                return missing(["image_resize"], "Install the image extra for Pillow.")
+            self.versions["Pillow"] = metadata.version("Pillow")
+        elif provider == "documents":
+            if not all(util.find_spec(m) for m in ("pypdf", "defusedxml")):
+                return missing(["document_to_pdf"], "Install the documents extra.")
+            exe = settings.executable("soffice")
+            if not exe:
+                return missing(
+                    ["document_to_pdf"],
+                    "Install LibreOffice Writer or set engines.soffice.",
+                )
+            with tempfile.TemporaryDirectory() as profile:
+                version = probe(
+                    exe,
+                    "-env:UserInstallation=" + Path(profile).as_uri(),
+                    "--headless",
+                    "--version",
+                ).strip()
+            if not version.startswith("LibreOffice"):
+                return missing(
+                    ["document_to_pdf"], "Configure a LibreOffice Writer executable."
+                )
+            self.engines["soffice"] = exe
+            self.versions["LibreOffice"] = version.split()[1]
+        elif provider == "media":
+            for name in ("ffmpeg", "ffprobe"):
+                exe = settings.executable(name)
+                if not exe:
+                    return missing(
+                        ["audio_trim", "video_frame"],
+                        f"Install FFmpeg with ffprobe or set engines.{name}.",
+                    )
+                version = probe(exe, "-version").split()
+                if len(version) < 3 or version[:2] != [name, "version"]:
+                    return missing(
+                        ["audio_trim", "video_frame"],
+                        f"Set engines.{name} to a working {name} executable.",
+                    )
+                self.engines[name] = exe
+                self.versions[name] = version[2]
+            exe = self.engines["ffmpeg"]
+            filters = set(
+                re.findall(
+                    r"^\s*[.A-Z|]+\s+(\w+)\s",
+                    probe(exe, "-hide_banner", "-filters"),
+                    re.MULTILINE,
+                )
+            )
+            encoders = set(
+                re.findall(
+                    r"^\s*[.A-Z]+\s+(\w+)\s",
+                    probe(exe, "-hide_banner", "-encoders"),
+                    re.MULTILINE,
+                )
+            )
+            decoders = set(
+                re.findall(
+                    r"^\s*[.A-Z]+\s+(\w+)\s",
+                    probe(exe, "-hide_banner", "-decoders"),
+                    re.MULTILINE,
+                )
+            )
+            states = {}
+            if not (
+                {"atrim", "asetpts"} <= filters
+                and "pcm_s16le" in encoders
+                and {"mp3", "mp3float"} & decoders
+            ):
+                states.update(
+                    missing(
+                        ["audio_trim"],
+                        "Use an FFmpeg build with MP3 decoding, PCM WAV encoding and audio trimming.",
+                    )
+                )
+            if not (
+                {"select", "setpts", "showinfo"} <= filters
+                and "png" in encoders
+                and "h264" in decoders
+            ):
+                states.update(
+                    missing(
+                        ["video_frame"],
+                        "Use an FFmpeg build with H.264 decoding, PNG encoding and frame selection.",
+                    )
+                )
+            return states
+        return {}
+
+    def status(self):
+        return {
+            "tasks": [row.public() for row in self.rows],
+            "engines": self.versions,
+            "issues": self.issues,
+        }
