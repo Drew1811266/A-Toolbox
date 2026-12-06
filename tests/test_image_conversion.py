@@ -2,6 +2,7 @@ import hashlib
 import struct
 import zlib
 from dataclasses import replace
+from io import BytesIO
 
 import pytest
 from conftest import invoke, require
@@ -118,36 +119,93 @@ def test_fully_opaque_rgba_exports_without_matte(service):
 @pytest.mark.parametrize("suffix,target", [("JPEG", "png"), ("png", "jpeg")])
 def test_compatible_icc_survives_with_private_fields_removed(service, suffix, target):
     source = service.workspace.root / f"tagged.{suffix}"
-    icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
-    private = "Private image attribution"
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB"))
+    icc = profile.tobytes()
+    # Substitute same-length UTF-16 strings in the two ICC text tags. This keeps
+    # both their offsets and the color data intact while adding identifiable credits.
+    for original, credit in (
+        (profile.profile.profile_description, "Client A"),
+        (profile.profile.copyright, "© Client A"),
+    ):
+        original_bytes = original.encode("utf-16be")
+        assert original_bytes in icc and len(credit) <= len(original)
+        icc = icc.replace(
+            original_bytes, credit.ljust(len(original)).encode("utf-16be"), 1
+        )
+    artist = "Private photographer"
+    note = "Private photo caption"
+    xmp = '<x:xmpmeta xmlns:x="adobe:ns:meta/">Private XMP note</x:xmpmeta>'
     exif = Image.Exif()
     exif[274] = 8
-    exif[315] = private
+    exif[315] = artist
     exif[34853] = {1: "N", 2: (12, 34, 56)}
     if suffix == "png":
         info = PngImagePlugin.PngInfo()
-        info.add_text("Description", private)
-        info.add_itxt("XML:com.adobe.xmp", private)
+        info.add_text("Description", note)
+        info.add_itxt("XML:com.adobe.xmp", xmp)
         options = {"pnginfo": info}
+        text_field = "PNG text"
     else:
-        options = {"comment": private.encode(), "xmp": private.encode()}
+        options = {"comment": note.encode(), "xmp": xmp.encode()}
+        text_field = "JPEG comments"
     Image.new("RGB", (24, 12), "navy").save(
         source, icc_profile=icc, exif=exif, **options
     )
+    with Image.open(source) as original:
+        original.load()
+        tags = original.getexif()
+        assert tags[315] == artist and tags.get_ifd(ExifTags.IFD.GPSInfo)[2] == (
+            12,
+            34,
+            56,
+        )
+        if suffix == "png":
+            assert (
+                original.text["Description"] == note
+                and original.text["XML:com.adobe.xmp"] == xmp
+            )
+        else:
+            assert (
+                original.info["comment"] == note.encode()
+                and original.info["xmp"] == xmp.encode()
+            )
     before = digest(source)
     result = convert(service, source.name, target)
     output = service.workspace.root / result["output"]["path"]
     assert digest(source) == before
-    assert private.encode() not in output.read_bytes()
+    exported = output.read_bytes()
+    assert all(value.encode() not in exported for value in (artist, note, xmp))
     with Image.open(output) as image:
         image.load()
         assert image.size == (12, 24)
         assert not image.getexif()
         assert image.info["icc_profile"] == icc
+        saved_profile = ImageCms.ImageCmsProfile(
+            BytesIO(image.info["icc_profile"])
+        ).profile
+        assert saved_profile.profile_description.rstrip() == "Client A"
+        assert saved_profile.copyright.rstrip() == "© Client A"
         assert (
             not {"xmp", "comment", "XML:com.adobe.xmp", "Description"}
             & image.info.keys()
         )
+    assert result["properties"]["icc_profile"] == "preserved"
+    route = next(
+        r
+        for r in service.registry.ready["image_convert"].public()["routes"]
+        if r["target"] == target
+    )
+    for statement in (result["properties"]["metadata"], route["losses"]):
+        for field in (
+            "EXIF",
+            "GPS",
+            "XMP",
+            text_field,
+            "ICC",
+            "description",
+            "copyright",
+        ):
+            assert field in statement
 
 
 @pytest.mark.parametrize(

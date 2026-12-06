@@ -19,6 +19,8 @@ A-Toolbox lets an AI agent transform files in one local workspace. The agent cal
 
 For a conversion, set `target_format` to the lowercase destination, such as `jpeg`, `mov` or `odt`. Both `.jpg` and `.jpeg` are accepted as JPEG input. For example, `image_convert` with `{"path":"art/logo.png","target_format":"jpeg","background":"#ffffff"}` returns a `.jpg` with a white background. To keep an editable copy of a document and make a PDF, call `document_convert` with `{"path":"drafts/brief.docx","target_format":"odt"}`, then pass its `output.path` to `document_to_pdf`. [Qualified formats and platforms](docs/evaluation/format-conversion-release.md) · [Roadmap for additional formats](docs/superpowers/plans/2026-12-06-format-conversion.md#broader-coverage-by-asset-type)
 
+Image conversion removes EXIF (including GPS), XMP, JPEG comments and PNG text chunks. It copies any compatible ICC profile in full, including its description and copyright.
+
 ## Open the task catalog
 
 From the project root, with Python 3.11 or later and uv installed, run

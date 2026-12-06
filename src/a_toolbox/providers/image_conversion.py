@@ -6,6 +6,7 @@ from struct import pack, unpack
 from PIL import ExifTags, Image, ImageChops, ImageCms, JpegImagePlugin, __version__
 
 from a_toolbox.contracts import Product, ToolError
+from a_toolbox.routes import image_metadata_summary
 
 PNG_SRGB_DECLARATIONS = {
     b"gAMA": (pack(">I", 45455), pack(">I", 45454)),
@@ -214,7 +215,7 @@ def convert(image, source_format, output, arguments, context):
         "height_px": pixels.height,
         "profile": "jpeg-q90-444" if target == "jpeg" else "png-8bit",
         "icc_profile": "preserved" if icc else "absent",
-        "metadata": "private metadata removed",
+        "metadata": image_metadata_summary(source_format, include_icc=bool(icc)),
     }
     if background is not None:
         properties["background"] = background

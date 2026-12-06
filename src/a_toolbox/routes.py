@@ -104,6 +104,17 @@ class Task:
         }
 
 
+def image_metadata_summary(source: str, *, include_icc: bool) -> str:
+    text_fields = "JPEG comments" if source == "jpeg" else "PNG text chunks"
+    summary = f"The conversion removes EXIF (including GPS), XMP and {text_fields}."
+    if include_icc:
+        summary += (
+            " It copies any compatible ICC profile in full, "
+            "including its description and copyright."
+        )
+    return summary
+
+
 def conversion_task(name: str) -> Task:
     """Create each built-in declaration when its worker is registered."""
     if name == "image_convert":
@@ -131,7 +142,8 @@ def conversion_task(name: str) -> Task:
                     "image/png",
                     "png-8bit",
                     "One 8-bit grayscale or RGB still image. Color must be untagged or sRGB.",
-                    "Decoded pixels are preserved. Private metadata is removed.",
+                    "Decoded pixels are preserved. "
+                    + image_metadata_summary("jpeg", include_icc=True),
                     ("pillow.read.jpeg", "pillow.write.png", "pillow.read.png"),
                 ),
                 Route(
@@ -142,7 +154,8 @@ def conversion_task(name: str) -> Task:
                     "image/jpeg",
                     "jpeg-q90-444",
                     "One 8-bit grayscale, RGB or RGBA still image with untagged or sRGB color. Transparent pixels require a background color.",
-                    "JPEG uses quality 90 and 4:4:4 chroma sampling. Private metadata is removed.",
+                    "JPEG uses quality 90 and 4:4:4 chroma sampling. "
+                    + image_metadata_summary("png", include_icc=True),
                     ("pillow.read.png", "pillow.write.jpeg", "pillow.read.jpeg"),
                     ("background",),
                 ),
