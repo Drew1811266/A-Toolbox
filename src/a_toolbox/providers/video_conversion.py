@@ -16,7 +16,7 @@ STREAM_FIELDS = (
 )
 
 
-def stream_facts(context, path):
+def stream_facts(context, path, movie):
     data = probe(
         context,
         path,
@@ -40,6 +40,9 @@ def stream_facts(context, path):
     tracks = {}
     for info in streams:
         kind = info["codec_type"]
+        expected_channels = movie.channel_counts.get(info["index"])
+        if expected_channels is not None and info.get("channels") != expected_channels:
+            raise unsupported_controls()
         if (
             not info.get("extradata_hash")
             or info.get("disposition", {}).get("attached_pic")
@@ -191,7 +194,7 @@ def packet_signatures(context, path, tracks):
 def convert(source, output, arguments, context):
     fmt, target = source.suffix[1:].lower(), arguments["target_format"]
     movie = inspect_movie(source, fmt)
-    tracks = stream_facts(context, source)
+    tracks = stream_facts(context, source, movie)
     before = packet_signatures(context, source, tracks)
     video, scale, _ = next(
         track for track in tracks.values() if track[0]["codec_type"] == "video"
@@ -223,8 +226,8 @@ def convert(source, output, arguments, context):
         ],
     )
     try:
-        preserve_timing(movie, output, target)
-        reopened = stream_facts(context, output)
+        encoded = preserve_timing(movie, output, target)
+        reopened = stream_facts(context, output, encoded)
         after = packet_signatures(context, output, reopened)
     except ToolError as exc:
         if exc.code == "invalid_file":

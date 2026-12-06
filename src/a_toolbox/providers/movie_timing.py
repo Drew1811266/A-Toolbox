@@ -139,6 +139,7 @@ class Movie:
     durations: dict = field(default_factory=dict)
     has_edits: bool = False
     colours: dict = field(default_factory=dict)
+    channel_counts: dict = field(default_factory=dict)
 
     def duration(self, key, head, body, offset, width):
         if key in self.durations or offset + width > len(head):
@@ -237,6 +238,24 @@ def inspect_movie(path, fmt):
             elif (parent, kind) == (b"minf", b"vmhd"):
                 if head != b"\0\0\0\1" + bytes(8):  # default graphics mode and opcolor
                     raise unsupported_controls()
+            elif (parent, kind) == (b"aac", b"chan"):
+                # Core Audio assigns distinct meanings to two channels, such as
+                # normal L/R, matrix stereo and mid/side. ffprobe labels all
+                # three stereo. Only ordinary mono and L/R match this profile.
+                if len(head) != 16 or track in movie.channel_counts:
+                    raise unsupported_controls()
+                flags, tag, bitmap, descriptions = struct.unpack(">4I", head)
+                if (
+                    flags
+                    or bitmap
+                    or descriptions
+                    or tag not in ((100 << 16) | 1, (101 << 16) | 2)
+                ):
+                    raise ToolError(
+                        "unsupported_format",
+                        "This movie has an unqualified QuickTime audio channel assignment.",
+                    )
+                movie.channel_counts[track] = tag & 65535
             elif parent == b"stbl" and kind in (b"sgpd", b"sbgp"):
                 # Only the AAC pre-roll groups in the qualified profile. Compare
                 # their actual roll distance and sample assignments across files.
@@ -350,3 +369,4 @@ def preserve_timing(original, output, fmt):
         raise ToolError(
             "invalid_output", "The movie's playback timing could not be verified."
         )
+    return verified

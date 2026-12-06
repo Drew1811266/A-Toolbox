@@ -175,6 +175,51 @@ def test_does_not_copy_placeholder_duration_into_a_finished_movie(service, timin
     assert not list((root / "exports").glob("[0-9a-f]*"))
 
 
+@pytest.mark.parametrize(
+    "layout,bitmap",
+    [(101, 0), (103, 0), (104, 0), (1, 3)],
+    ids=["stereo", "matrix-stereo", "mid-side", "channel-bitmap"],
+)
+def test_quicktime_channel_assignments_survive_or_are_refused(service, layout, bitmap):
+    require(service, "video_convert")
+    root = service.workspace.root
+    source = root / "stereo.mov"
+    media_command(
+        service,
+        "ffmpeg",
+        "-i",
+        SPOKEN / "briefing.mp4",
+        "-map",
+        "0",
+        "-c:v",
+        "copy",
+        "-c:a",
+        "aac",
+        "-ac",
+        "2",
+        source,
+    )
+    data = source.read_bytes()
+    original = b"chan" + struct.pack(">IIII", 0, (101 << 16) | 2, 0, 0)
+    assert data.count(original) == 1
+    channels = 0 if bitmap else 2
+    replacement = b"chan" + struct.pack(
+        ">IIII", 0, (layout << 16) | channels, bitmap, 0
+    )
+    source.write_bytes(data.replace(original, replacement, 1))
+    if layout == 101:
+        answer = invoke(service, "video_convert", path=source.name, target_format="mp4")
+        output = root / answer["output"]["path"]
+        engines = [service.registry.engines[name] for name in ("ffmpeg", "ffprobe")]
+        assert video_signature(output, *engines) == video_signature(source, *engines)
+        assert metadata(service, output)["streams"][1]["channel_layout"] == "stereo"
+    else:
+        with pytest.raises(ToolError) as caught:
+            invoke(service, "video_convert", path=source.name, target_format="mp4")
+        assert caught.value.code == "unsupported_format"
+        assert not list((root / "exports").glob("[0-9a-f]*"))
+
+
 def test_preserves_the_audio_edit_that_ends_inside_the_final_aac_packet(service):
     require(service, "video_convert")
     root = service.workspace.root
