@@ -9,6 +9,10 @@ from importlib.resources import files
 from pathlib import Path
 from string import Template
 
+from .messages import Message
+
+LANGUAGES = {"en": "English", "zh-Hans": "简体中文", "es": "Español", "fr": "Français"}
+
 INPUT_LABELS = {
     "image": "Images",
     "audio": "Audio",
@@ -41,13 +45,25 @@ def glyph(kind):
     return f'<span class="glyph glyph-{kind}" aria-hidden="true"><i></i></span>'
 
 
+def copy_text(value):
+    """Mark a leaf of visible text and preserve any literal interpolation values."""
+    if not value:
+        return ""
+    attributes = "data-i18n"
+    if isinstance(value, Message):
+        values = escape(json.dumps(value.values, ensure_ascii=False))
+        attributes += f' data-key="{escape(value.template)}" data-values="{values}"'
+    return f"<span {attributes}>{escape(value)}</span>"
+
+
 def parameter_html(name, schema, required):
     """Show common constraints inline and preserve other JSON Schema rules."""
     rule = dict(schema) if isinstance(schema, dict) else {}
     description = rule.pop("description", "")
     kind = rule.pop("type", "")
-    if isinstance(kind, list):
-        kind = " / ".join(kind)
+    kind = (
+        " / ".join(map(copy_text, kind)) if isinstance(kind, list) else copy_text(kind)
+    )
     labels = {
         "enum": "Choices",
         "default": "Default",
@@ -65,7 +81,7 @@ def parameter_html(name, schema, required):
                 escape(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False))
                 for v in values
             )
-            facts.append(f"<span>{label} <code>{formatted}</code></span>")
+            facts.append(f"<span>{copy_text(label)} <code>{formatted}</code></span>")
     details = ""
     if rule or isinstance(schema, bool):
         remaining = rule if isinstance(schema, dict) else schema
@@ -73,11 +89,11 @@ def parameter_html(name, schema, required):
             f"<pre>{escape(json.dumps(remaining, ensure_ascii=False, indent=2))}</pre>"
         )
     requirement = "Required" if required else "Optional"
-    kind_label = f" · {escape(kind)}" if kind else ""
+    kind_label = f" · {kind}" if kind else ""
     return (
         f'<div class="parameter"><dt><code>{escape(name)}</code>'
-        f"<small>{requirement}{kind_label}</small></dt>"
-        f'<dd>{escape(description)}<div class="facts">{"".join(facts)}</div>{details}</dd></div>'
+        f"<small>{copy_text(requirement)}{kind_label}</small></dt>"
+        f'<dd>{copy_text(description)}<div class="facts">{"".join(facts)}</div>{details}</dd></div>'
     )
 
 
@@ -92,7 +108,7 @@ def task_html(entry, index, kinds):
     hint = ""
     described_by = f"description-{index} route-{index} state-{index}"
     if entry.hint:
-        hint = f'<span class="remedy" id="hint-{index}">{escape(entry.hint)}</span>'
+        hint = f'<span class="remedy" id="hint-{index}">{copy_text(entry.hint)}</span>'
         described_by += f" hint-{index}"
     kind = kinds[0] if len(kinds) == 1 else "mixed"
     inputs = " ".join(task.formats)
@@ -102,20 +118,20 @@ def task_html(entry, index, kinds):
              data-kinds="{" ".join(kinds)}" data-inputs="{escape(inputs)}" data-outputs="{escape(outputs)}">
       <summary aria-labelledby="title-{index}" aria-describedby="{described_by}">
         <span class="task-symbol tone-{kind}">{glyph(kind)}</span>
-        <span class="task-label"><strong id="title-{index}">{escape(task.title)}</strong>
-          <span class="description" id="description-{index}">{escape(task.description)}</span></span>
+        <span class="task-label"><strong id="title-{index}" data-i18n>{escape(task.title)}</strong>
+          <span class="description" id="description-{index}" data-i18n>{escape(task.description)}</span></span>
         <span class="route" id="route-{index}">
-          <span class="from"><span class="format-label">Input</span> {escape(task.input_label)}</span>
-          <span class="to"><span class="route-arrow" aria-hidden="true">↳</span><span class="format-label">Output</span> {escape(task.output_label)}</span>
+          <span class="from"><span class="format-label" data-i18n>Input</span> {copy_text(task.input_label)}</span>
+          <span class="to"><span class="route-arrow" aria-hidden="true">↳</span><span class="format-label" data-i18n>Output</span> {copy_text(task.output_label)}</span>
         </span>
         <span class="status status-{STATES.get(entry.state, "unavailable")}" id="state-{index}">
-          <span class="status-dot" aria-hidden="true"></span>{state}</span>
+          <span class="status-dot" aria-hidden="true"></span>{copy_text(entry.state)}</span>
         <span class="chevron" aria-hidden="true"></span>{hint}
       </summary>
       <div class="task-details">
-        <dl class="identity"><div><dt>Agent tool</dt><dd><code>{escape(task.name)}</code></dd></div>
-          <div><dt>Plug-in</dt><dd><code>{escape(entry.provider.id)}</code></dd></div></dl>
-        <h3>Parameters</h3><dl class="parameters">{parameters}</dl>
+        <dl class="identity"><div><dt data-i18n>Agent tool</dt><dd><code>{escape(task.name)}</code></dd></div>
+          <div><dt data-i18n>Plug-in</dt><dd><code>{escape(entry.provider.id)}</code></dd></div></dl>
+        <h3 data-i18n>Parameters</h3><dl class="parameters">{parameters}</dl>
       </div>
     </details>"""
 
@@ -141,28 +157,42 @@ def render(registry, *, preview=False):
     )
     buttons = "".join(
         f'<button type="button" data-kind="{kind}" aria-pressed="{str(kind == "all").lower()}">'
-        f'{glyph(kind)}<span>{label}</span><span class="nav-count">{count}</span></button>'
+        f'{glyph(kind)}{copy_text(label)}<span class="nav-count" data-count="{count}">{count}</span></button>'
         for kind, label, count in filters
     )
     issues = ""
     if registry.issues:
         notices = "".join(
-            f"<li><strong>{escape(issue['provider'])}</strong> {escape(issue['reason'])}</li>"
+            f"<li><strong>{escape(issue['provider'])}</strong> {copy_text(issue['reason'])}</li>"
             for issue in registry.issues
         )
-        issues = f'<section class="issues" aria-label="Plug-in issues"><h2>Plug-in issues</h2><ul>{notices}</ul></section>'
+        issues = f'<section class="issues" aria-labelledby="issues-title"><h2 id="issues-title" data-i18n>Plug-in issues</h2><ul>{notices}</ul></section>'
     assets = files("a_toolbox").joinpath("assets")
     template = Template(assets.joinpath("catalog.html").read_text(encoding="utf-8"))
-    snapshot = "Example installation"
+    translations = {
+        code: json.loads(
+            assets.joinpath("locales", code + ".json").read_text(encoding="utf-8")
+        )
+        for code in LANGUAGES
+        if code != "en"
+    }
+    snapshot = copy_text("Example installation")
     if not preview:
         checked = datetime.now().astimezone()
         snapshot = (
-            f'Availability checked<time datetime="{checked.isoformat(timespec="seconds")}">'
+            f'{copy_text("Availability checked")}<time datetime="{checked.isoformat(timespec="seconds")}">'
             f"{escape(checked.strftime('%d %b %Y, %H:%M %z'))}</time>"
         )
     return template.substitute(
         styles=assets.joinpath("catalog.css").read_text(encoding="utf-8"),
         script=assets.joinpath("catalog.js").read_text(encoding="utf-8"),
+        translations=json.dumps(
+            translations, ensure_ascii=False, separators=(",", ":")
+        ).replace("<", r"\u003c"),
+        languages="".join(
+            f'<option value="{code}" lang="{code}">{label}</option>'
+            for code, label in LANGUAGES.items()
+        ),
         rows="\n".join(rows),
         buttons=buttons,
         total=total,
@@ -172,13 +202,13 @@ def render(registry, *, preview=False):
         list_hidden="" if total else " hidden",
         no_tasks=""
         if total
-        else '<p class="unregistered">No tasks are registered.</p>',
+        else '<p class="unregistered" data-i18n>No tasks are registered.</p>',
         kind_options="".join(
-            f'<option value="{kind}">{"All file types" if kind == "all" else label}</option>'
+            f'<option value="{kind}" data-i18n>{"All file types" if kind == "all" else label}</option>'
             for kind, label, _ in filters
         ),
         status_options="".join(
-            f"<option>{escape(state)}</option>"
+            f'<option value="{escape(state)}" data-i18n>{escape(state)}</option>'
             for state in dict.fromkeys([*STATES, *(r.state for r in registry.rows)])
         ),
         snapshot=snapshot,

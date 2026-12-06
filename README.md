@@ -28,6 +28,12 @@ Expand a task to see its exact tool name, plug-in, and required and optional par
 
 Pillow supplies image resizing. Trimming, frame extraction, cut detection and subtitling need matching local FFmpeg and ffprobe executables with the listed codecs. Narration uses its own local CPU runtime. Document export needs LibreOffice Writer and the Python documents extra. You can start with just `uv sync --locked --extra image` and add engines later. [Compatibility record](docs/evaluation/compatibility.md) · [FFmpeg downloads](https://ffmpeg.org/download.html) · [LibreOffice downloads](https://www.libreoffice.org/download/download-libreoffice/)
 
+### Choose the display language
+
+Open **Settings → Language** beside the globe in the Task library. Choose **English** (the default), **简体中文**, **Español**, or **Français**. All four languages work offline. The choice applies immediately and is remembered for this library in the same browser when it allows local storage.
+
+You can search in any of the four languages. For example, `字幕`, `subtítulos`, and `sous-titres` all find the English subtitle generator. Commands, tool names, and parameter values can be copied exactly as shown. A plug-in with no translation displays its original text. [Contribute a translation](docs/translations.md)
+
 ## Use the tools from Codex
 
 Open this repository as a trusted project in your existing Codex app. The project configuration starts the toolbox server over stdio with `uv run --no-sync python -m a_toolbox serve`. This lets Windows update the package's console launcher while Codex is open. Start a project chat after setup so the host discovers the server. [Project MCP configuration](.codex/config.toml) · [Codex MCP setup](https://developers.openai.com/codex/mcp/)

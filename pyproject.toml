@@ -32,7 +32,7 @@ a-toolbox = "a_toolbox.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-a_toolbox = ["assets/*"]
+a_toolbox = ["assets/*", "assets/locales/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

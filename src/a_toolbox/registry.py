@@ -15,6 +15,7 @@ from jsonschema.exceptions import SchemaError
 
 from . import models
 from .config import ENGINE_NAME, Settings
+from .messages import Message
 
 MATTING_EXTRA_HINT = "Install the matting extra for Pillow, NumPy and ONNX Runtime."
 NARRATION_EXTRA_HINT = (
@@ -79,7 +80,7 @@ class Row:
             "input": task.input_label,
             "output": task.output_label,
             "state": self.state,
-            "hint": self.hint,
+            "hint": str(self.hint),
         }
 
 
@@ -300,10 +301,15 @@ def check_handler(provider, handler=None, *, run_probe=False):
     if check.returncode == 2:
         return (
             "Needs setup",
-            f"Install or repair the Python dependencies for {provider.id}.",
+            Message(
+                "Install or repair the Python dependencies for {provider}.",
+                provider=provider.id,
+            ),
         )
     if check.returncode:
-        return "Unavailable", f"Check the installed {provider.id} handler."
+        return "Unavailable", Message(
+            "Check the installed {provider} handler.", provider=provider.id
+        )
     return None
 
 
@@ -331,7 +337,9 @@ class Registry:
                 self.issues.append(
                     {
                         "provider": ep.name,
-                        "reason": f"Cannot read provider descriptor: {exc}",
+                        "reason": Message(
+                            "Cannot read provider descriptor: {reason}", reason=str(exc)
+                        ),
                     }
                 )
         ids = Counter(p.id for p in providers)
@@ -358,7 +366,11 @@ class Registry:
                     states = {
                         t.name: (
                             "Unavailable",
-                            f"Check {p.id} engine configuration ({type(exc).__name__}).",
+                            Message(
+                                "Check {provider} engine configuration ({error}).",
+                                provider=p.id,
+                                error=type(exc).__name__,
+                            ),
                         )
                         for t in p.tasks
                     }
@@ -377,10 +389,16 @@ class Registry:
                 elif p.id not in settings.enabled:
                     state, hint = (
                         "Disabled",
-                        f"Enable the {p.id} provider in project configuration.",
+                        Message(
+                            "Enable the {provider} provider in project configuration.",
+                            provider=p.id,
+                        ),
                     )
                 elif names[task.name] > 1 or task.name == "toolbox_status":
-                    state, hint = "Unavailable", f"Conflicting tool name {task.name}."
+                    state, hint = (
+                        "Unavailable",
+                        Message("Conflicting tool name {name}.", name=task.name),
+                    )
                 self.rows.append(Row(p, task, state, hint))
         self.ready = {row.task.name: row for row in self.rows if row.state == "Ready"}
 
@@ -435,7 +453,10 @@ class Registry:
             except (OSError, ValueError, subprocess.SubprocessError) as exc:
                 failure = (
                     "Unavailable",
-                    f"Check the media engine configuration ({type(exc).__name__}).",
+                    Message(
+                        "Check the media engine configuration ({error}).",
+                        error=type(exc).__name__,
+                    ),
                 )
                 states = dict.fromkeys(names, failure)
             if hint := self._narration_setup(declaration, settings):
@@ -446,7 +467,12 @@ class Registry:
             for engine in declaration.required_engines:
                 executable = settings.executable(engine)
                 if not executable:
-                    return missing(tasks, f"Install {engine} or set engines.{engine}.")
+                    return missing(
+                        tasks,
+                        Message(
+                            "Install {engine} or set engines.{engine}.", engine=engine
+                        ),
+                    )
                 self.engines[engine] = executable
         return {}
 
@@ -456,13 +482,19 @@ class Registry:
             if not exe:
                 return missing(
                     names,
-                    f"Install FFmpeg with ffprobe or set engines.{name}.",
+                    Message(
+                        "Install FFmpeg with ffprobe or set engines.{engine}.",
+                        engine=name,
+                    ),
                 )
             version = probe(exe, "-version").split()
             if len(version) < 3 or version[:2] != [name, "version"]:
                 return missing(
                     names,
-                    f"Set engines.{name} to a working {name} executable.",
+                    Message(
+                        "Set engines.{engine} to a working {engine} executable.",
+                        engine=name,
+                    ),
                 )
             self.engines[name] = exe
             self.versions[name] = version[2]
@@ -557,7 +589,10 @@ class Registry:
             pack = models.PACKS[models.NARRATION_MODEL]
             path = settings.model_directory / pack.filename
             if not models.verified(path, pack):
-                return f"Install verified voices with a-toolbox models install {models.NARRATION_MODEL}."
+                return Message(
+                    "Install verified voices with a-toolbox models install {model}.",
+                    model=models.NARRATION_MODEL,
+                )
             if check_handler(
                 declaration,
                 "a_toolbox.providers.narration:check_runtime",
@@ -579,7 +614,10 @@ class Registry:
             pack = models.PACKS[models.MATTING_MODEL]
             path = settings.model_directory / pack.filename
             if not models.verified(path, pack):
-                return f"Install verified weights with a-toolbox models install {models.MATTING_MODEL}."
+                return Message(
+                    "Install verified weights with a-toolbox models install {model}.",
+                    model=models.MATTING_MODEL,
+                )
             if check_handler(declaration, "a_toolbox.providers.matting:remove"):
                 return MATTING_EXTRA_HINT
         except (OSError, ImportError, subprocess.SubprocessError):
@@ -618,7 +656,10 @@ class Registry:
         pack = models.PACKS[name]
         path = settings.model_directory / pack.filename
         if not models.verified(path, pack):
-            return f"Install verified weights with a-toolbox models install {name}."
+            return Message(
+                "Install verified weights with a-toolbox models install {model}.",
+                model=name,
+            )
         self.speech_model = path
         self.engines["whisper-cli"] = exe
         self.versions["whisper.cpp"] = version[1]
@@ -629,5 +670,7 @@ class Registry:
         return {
             "tasks": [row.public() for row in self.rows],
             "engines": self.versions,
-            "issues": self.issues,
+            "issues": [
+                {**issue, "reason": str(issue["reason"])} for issue in self.issues
+            ],
         }

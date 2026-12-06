@@ -10,15 +10,52 @@
   const heading = document.getElementById("group-title");
   const empty = document.getElementById("no-match");
   const buttons = Array.from(document.querySelectorAll("button[data-kind]"));
-  const fold = text => text.normalize("NFKC").toLowerCase().trim();
+  const fold = text => text.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[‘’]/g, "'").toLowerCase().trim();
 
+  const settings = document.getElementById("settings");
+  const language = document.getElementById("language");
+  const sessionNote = document.getElementById("session-language");
+  const packs = JSON.parse(document.getElementById("language-packs").textContent);
+  const locales = Array.from(language.options, option => option.value);
+  const storageKey = "a-toolbox.catalog.language";
+  const messages = Array.from(document.querySelectorAll("[data-i18n]"), element => ({
+    element,
+    source: element.dataset.key || element.textContent,
+    values: element.dataset.values ? JSON.parse(element.dataset.values) : null
+  }));
+  const attributes = [["[data-i18n-aria]", "aria-label"], ["[data-i18n-placeholder]", "placeholder"]]
+    .flatMap(([selector, attribute]) => Array.from(document.querySelectorAll(selector), element =>
+      [element, attribute, element.getAttribute(attribute)]));
+  let locale = "en";
+  let plurals = new Intl.PluralRules(locale);
+  let numbers = new Intl.NumberFormat(locale);
+
+  function translate(source, target = locale) {
+    const pack = packs[target];
+    return pack && Object.hasOwn(pack, source) ? pack[source] : source;
+  }
+
+  function format(source, values) {
+    return translate(source).replace(/\{(\w+)\}/g, (match, key) => {
+      if (!Object.hasOwn(values, key)) return match;
+      // Only the diagnostic prose is translatable. Names, codes and commands are literals.
+      return key === "reason" ? translate(values[key]) : values[key];
+    });
+  }
+
+  const kindLabels = new Map(Array.from(fileType.options, option => [option.value, option.text]));
   const tasks = Array.from(list.querySelectorAll(".task"), element => {
     const {operation, inputs, outputs, kinds, state} = element.dataset;
-    const terms = [
-      operation, inputs, outputs, kinds, element.querySelector(".task-label").textContent,
-      element.querySelector(".route").textContent
+    const groups = kinds.split(" ");
+    const labels = [
+      ...Array.from(element.querySelectorAll(".task-label [data-i18n], .route [data-i18n]"), label => label.textContent),
+      ...groups.map(kind => kindLabels.get(kind))
     ];
-    return {element, state, kinds: kinds.split(" "), inputs: inputs.split(" "), text: fold(terms.join(" "))};
+    const terms = new Set([operation, inputs, outputs, kinds]);
+    for (const label of labels) {
+      for (const code of locales) terms.add(translate(label, code));
+    }
+    return {element, state, kinds: groups, inputs: inputs.split(" "), text: fold([...terms].join(" "))};
   });
   const toolNames = new Set(tasks.map(task => fold(task.element.dataset.operation)));
   const extensions = new Set(tasks.flatMap(task => [...task.inputs, ...task.element.dataset.outputs.split(" ")]));
@@ -43,12 +80,66 @@
     for (const button of buttons) {
       button.setAttribute("aria-pressed", String(button.dataset.kind === kind));
     }
-    heading.textContent = kind === "all" ? "All tasks" : fileType.selectedOptions[0].text;
-    count.textContent = String(visible) + (visible === 1 ? " task" : " tasks");
+    heading.textContent = kind === "all" ? translate("All tasks") : fileType.selectedOptions[0].text;
+    const countMessage = plurals.select(visible) === "one" ? "{count} task" : "{count} tasks";
+    count.textContent = format(countMessage, {count: numbers.format(visible)});
     list.hidden = visible === 0;
     empty.hidden = visible > 0 || tasks.length === 0;
     reset.hidden = !query && !availability.value && kind === "all";
   }
+
+  function applyLanguage(code) {
+    locale = locales.includes(code) ? code : "en";
+    language.value = locale;
+    plurals = new Intl.PluralRules(locale);
+    numbers = new Intl.NumberFormat(locale);
+    document.documentElement.lang = locale;
+    document.title = translate("Task library") + " · A-Toolbox";
+    for (const {element, source, values} of messages) {
+      element.textContent = values ? format(source, values) : translate(source);
+      if (locale !== "en" && !Object.hasOwn(packs[locale], source)) element.lang = "en";
+      else element.removeAttribute("lang");
+    }
+    for (const [element, attribute, source] of attributes) {
+      element.setAttribute(attribute, translate(source));
+    }
+    for (const badge of document.querySelectorAll(".nav-count")) {
+      badge.textContent = numbers.format(Number(badge.dataset.count));
+    }
+    const ready = document.querySelector(".readiness").dataset.ready;
+    document.getElementById("readiness-text").textContent = format("{ready} of {total} ready", {
+      ready: numbers.format(Number(ready)), total: numbers.format(tasks.length)
+    });
+    const time = document.querySelector(".snapshot time");
+    if (time) {
+      time.textContent = new Intl.DateTimeFormat(locale, {
+        year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short"
+      }).format(new Date(time.dateTime));
+    }
+    update();
+  }
+
+  language.addEventListener("change", () => {
+    applyLanguage(language.value);
+    try {
+      localStorage.setItem(storageKey, locale);
+      sessionNote.hidden = true;
+    } catch {
+      sessionNote.hidden = false;
+    }
+  });
+  settings.addEventListener("keydown", event => {
+    if (event.key === "Escape" && settings.open) {
+      settings.open = false;
+      settings.querySelector("summary").focus();
+    }
+  });
+  settings.addEventListener("focusout", event => {
+    if (event.relatedTarget && !settings.contains(event.relatedTarget)) settings.open = false;
+  });
+  document.addEventListener("click", event => {
+    if (settings.open && !settings.contains(event.target)) settings.open = false;
+  });
 
   for (const button of buttons) {
     button.addEventListener("click", () => {
@@ -67,6 +158,8 @@
     search.focus();
   });
 
-  update();
+  let savedLanguage;
+  try { savedLanguage = localStorage.getItem(storageKey); } catch { /* Local file storage can be disabled. */ }
+  applyLanguage(savedLanguage);
   document.querySelectorAll("[data-enhance]").forEach(element => { element.hidden = false; });
 })();

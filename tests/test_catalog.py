@@ -1,9 +1,13 @@
+import json
 from dataclasses import replace
 from html.parser import HTMLParser
+from importlib.resources import files
+from string import Formatter
 from types import SimpleNamespace
 
-from a_toolbox.catalog import render
-from a_toolbox.registry import Provider, Registry, Row, Task
+from a_toolbox.catalog import LANGUAGES, render
+from a_toolbox.messages import Message
+from a_toolbox.registry import Provider, Registry, Row, Task, builtins
 
 
 class Rows(HTMLParser):
@@ -39,7 +43,7 @@ def test_catalog_matches_registry(settings):
             registry.ready
         )
         assert "Availability checked" in html
-        assert "<h1>Task library</h1>" in html
+        assert "Task library</h1>" in html
         assert set(rows.kinds["media_generate_subtitles"]) == {"audio", "video"}
         assert rows.kinds["text_to_speech"] == ["text"]
         assert "max_edge_px" in html and "michael" in html
@@ -104,3 +108,67 @@ def test_extension_formats_parameters_and_diagnostics_are_plain_text():
 def test_empty_registry_explains_the_empty_library():
     page = render(SimpleNamespace(rows=[], issues=[]))
     assert "No tasks are registered" in page
+
+
+class SourceMessages(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.messages = set()
+        self.capture = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if "data-i18n" in attrs:
+            if "data-key" in attrs:
+                self.messages.add(attrs["data-key"])
+            else:
+                self.capture = tag
+        if "data-i18n-aria" in attrs:
+            self.messages.add(attrs["aria-label"])
+        if "data-i18n-placeholder" in attrs:
+            self.messages.add(attrs["placeholder"])
+
+    def handle_data(self, data):
+        if self.capture and data.strip():
+            self.messages.add(data.strip())
+
+    def handle_endtag(self, tag):
+        if self.capture == tag:
+            self.capture = None
+
+
+def test_language_packs_cover_builtin_copy_and_preserve_placeholders():
+    def fields(text):
+        return {field for _, field, _, _ in Formatter().parse(text) if field}
+
+    rows = [
+        Row(
+            provider,
+            task,
+            "Disabled",
+            Message(
+                "Enable the {provider} provider in project configuration.",
+                provider=provider.id,
+            ),
+        )
+        for provider in builtins()
+        for task in provider.tasks
+    ]
+    parser = SourceMessages()
+    parser.feed(render(SimpleNamespace(rows=rows, issues=[])))
+    parser.feed(render(SimpleNamespace(rows=[], issues=[]), preview=True))
+    parser.messages.update(
+        ("{count} task", "{count} tasks", "{ready} of {total} ready")
+    )
+    locale_dir = files("a_toolbox").joinpath("assets", "locales")
+    packs = [
+        json.loads(locale_dir.joinpath(code + ".json").read_text(encoding="utf-8"))
+        for code in LANGUAGES
+        if code != "en"
+    ]
+    for pack in packs:
+        assert parser.messages <= pack.keys()
+        assert pack.keys() == packs[0].keys()
+        for source, translation in pack.items():
+            assert isinstance(translation, str) and translation.strip()
+            assert fields(source) == fields(translation), source
