@@ -104,10 +104,32 @@ def parameter_html(name, schema, required):
     )
 
 
-def task_html(entry, index, kinds):
+def conversion_list(routes):
+    if not routes:
+        return ""
+    items = []
+    for route in routes:
+        source, target = escape(route["source"]), escape(route["target"])
+        state = route["state"]
+        details = " ".join(
+            copy_text(route[k]) for k in ("constraints", "losses", "hint") if route[k]
+        )
+        items.append(
+            f'<li data-route-source="{source}" data-route-target="{target}" '
+            f'data-target-suffix="{escape(route["suffix"])}" '
+            f'data-extensions="{escape(" ".join(route["extensions"]))}" '
+            f'data-state="{escape(state)}" data-status-class="{STATES[state]}">'
+            f"<div><b>{source.upper()} → {target.upper()}</b> "
+            f'<span class="status status-{STATES[state]}">{copy_text(state)}</span></div>'
+            f"<p>{details}</p></li>"
+        )
+    return f'<h3 data-i18n>Supported conversions</h3><ul class="conversion-list">{"".join(items)}</ul>'
+
+
+def task_html(entry, index, kinds, inputs, outputs, routes):
     task = entry.task
     state = escape(entry.state)
-    schema = task.input_schema
+    schema = entry.input_schema
     parameters = "".join(
         parameter_html(name, rule, name in schema["required"])
         for name, rule in schema["properties"].items()
@@ -118,11 +140,17 @@ def task_html(entry, index, kinds):
         hint = f'<span class="remedy" id="hint-{index}">{copy_text(entry.hint)}</span>'
         described_by += f" hint-{index}"
     kind = kinds[0] if len(kinds) == 1 else "mixed"
-    inputs = " ".join(task.formats)
-    outputs = " ".join(dict.fromkeys(fmt[0] for fmt in task.formats.values()))
+    badge, badge_class = entry.state, STATES.get(entry.state, "unavailable")
+    if len({route["state"] for route in routes}) > 1:
+        badge = Message(
+            "{ready} of {total} ready",
+            ready=sum(route["state"] == "Ready" for route in routes),
+            total=len(routes),
+        )
+        badge_class = "setup"
     return f"""
     <details class="task" data-operation="{escape(task.name)}" data-state="{state}"
-             data-kinds="{" ".join(kinds)}" data-inputs="{escape(inputs)}" data-outputs="{escape(outputs)}">
+             data-kinds="{" ".join(kinds)}" data-inputs="{escape(" ".join(inputs))}" data-outputs="{escape(" ".join(outputs))}">
       <summary aria-labelledby="title-{index}" aria-describedby="{described_by}">
         <span class="task-symbol tone-{kind}">{glyph(kind)}</span>
         <span class="task-label"><strong id="title-{index}" data-i18n>{escape(task.title)}</strong>
@@ -130,14 +158,16 @@ def task_html(entry, index, kinds):
         <span class="route" id="route-{index}">
           <span class="from"><span class="format-label" data-i18n>Input</span> {copy_text(task.input_label)}</span>
           <span class="to"><span class="route-arrow" aria-hidden="true">↳</span><span class="format-label" data-i18n>Output</span> {copy_text(task.output_label)}</span>
+          {'<span class="selected-conversions" hidden></span>' if routes else ""}
         </span>
-        <span class="status status-{STATES.get(entry.state, "unavailable")}" id="state-{index}">
-          <span class="status-dot" aria-hidden="true"></span>{copy_text(entry.state)}</span>
+        <span class="status status-{badge_class}" id="state-{index}">
+          <span class="status-dot" aria-hidden="true"></span>{copy_text(badge)}</span>
         <span class="chevron" aria-hidden="true"></span>{hint}
       </summary>
       <div class="task-details">
         <dl class="identity"><div><dt data-i18n>Agent tool</dt><dd><code>{escape(task.name)}</code></dd></div>
           <div><dt data-i18n>Plug-in</dt><dd><code>{escape(entry.provider.id)}</code></dd></div></dl>
+        {conversion_list(routes)}
         <h3 data-i18n>Parameters</h3><dl class="parameters">{parameters}</dl>
       </div>
     </details>"""
@@ -147,12 +177,19 @@ def render(registry, *, preview=False):
     counts = Counter()
     rows = []
     for index, entry in enumerate(registry.rows):
-        present = {
-            KIND_BY_EXTENSION.get(ext.lower(), "other") for ext in entry.task.formats
-        }
+        routes = entry.public().get("routes", [])
+        if routes:
+            inputs = dict.fromkeys(
+                ext for route in routes for ext in route["extensions"]
+            )
+            outputs = dict.fromkeys(route["suffix"] for route in routes)
+        else:
+            inputs = entry.task.formats
+            outputs = dict.fromkeys(fmt[0] for fmt in inputs.values())
+        present = {KIND_BY_EXTENSION.get(ext.lower(), "other") for ext in inputs}
         kinds = [kind for kind in INPUT_LABELS if kind in present]
         counts.update(kinds)
-        rows.append(task_html(entry, index, kinds))
+        rows.append(task_html(entry, index, kinds, inputs, outputs, routes))
 
     total = len(rows)
     ready = sum(row.state == "Ready" for row in registry.rows)

@@ -194,3 +194,69 @@ def test_japanese_and_korean_filters_fit_on_a_narrow_screen(check_browser):
     # A frame gives headless desktop browsers a real 320 CSS pixel viewport.
     frame = f'<iframe width="320" height="820" srcdoc="{escape(page)}"></iframe>'
     check_browser(f"<html><head></head><body>{frame}</body></html>", "")
+
+
+def test_filename_and_availability_filter_each_conversion_direction(check_browser):
+    from a_toolbox.routes import Route
+
+    routes = (
+        Route("png", "jpeg", ("png",), "jpg", "image/jpeg", "still", "", ""),
+        Route(
+            "png",
+            "webp",
+            ("png",),
+            "webp",
+            "image/webp",
+            "still",
+            "",
+            "",
+            ("webp.encoder",),
+        ),
+        Route("jpeg", "png", ("jpeg", "jpg"), "png", "image/png", "still", "", ""),
+    )
+    task = Task(
+        "demo_convert",
+        "Convert an image",
+        "Export a still image.",
+        "Image",
+        "Image",
+        routes=routes,
+    )
+    row = Row(Provider("demo", "demo:run", [task]), task, "Ready", "", available=set())
+    page = render(SimpleNamespace(rows=[row], issues=[]))
+    check_browser(
+        page,
+        """
+      try {
+        const task = document.querySelector('[data-operation="demo_convert"]');
+        const change = (id, value) => {
+          const el = document.getElementById(id);
+          el.value = value;
+          el.dispatchEvent(new Event(id === "task-search" ? "input" : "change"));
+        };
+        const pairs = () => [...task.querySelectorAll("[data-route-target]:not([hidden])")]
+          .map(e => e.dataset.routeSource + "/" + e.dataset.routeTarget).sort().join(",");
+        change("task-search", "icons/new logo.png");
+        if (task.hidden || pairs() !== "png/jpeg,png/webp") throw Error("PNG targets: " + pairs());
+        if (!task.querySelector("summary .status").textContent.includes("1 of 2 ready"))
+          throw Error("Partial availability hidden");
+        change("task-search", "webp");
+        change("availability", "Ready");
+        if (!task.hidden) throw Error("An unrelated ready pair matched WebP");
+        change("task-search", "icons/new logo.png");
+        change("availability", "Needs setup");
+        if (task.hidden || pairs() !== "png/webp") throw Error("Unavailable direction missing");
+        task.open = true;
+        if (!task.innerText.includes("webp.encoder")) throw Error("Missing setup hint");
+        if (!task.querySelector(".parameters").innerText.includes("jpeg, png")) throw Error("Missing ready format choices");
+        change("language", "ja");
+        if (!task.querySelector("summary .status").textContent.includes("要設定"))
+          throw Error("Wrong localized direction status");
+        change("task-search", "photos/test.JPG");
+        if (!task.hidden) throw Error("An unrelated direction matched Needs setup");
+        change("availability", "Ready");
+        if (task.hidden || pairs() !== "jpeg/png") throw Error("JPEG alias did not match");
+        document.documentElement.dataset.check = "passed";
+      } catch (e) { document.documentElement.dataset.check = e.message; }
+    """,
+    )

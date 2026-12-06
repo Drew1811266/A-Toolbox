@@ -181,6 +181,11 @@ h1 { margin: 0; font-size: clamp(2.25rem, 3.8vw, 3.4rem); line-height: 1.04; fon
 code, pre { font-family: Consolas, "Liberation Mono", monospace; font-size: .88em; }
 .identity dd code { display: inline-block; margin-top: .22rem; padding: .17rem .4rem; border-radius: .25rem; background: #ecf1e9; color: #284c37; user-select: all; }
 .task-details h3 { margin-block: 1.2rem .4rem; }
+.conversion-list { margin: 0; padding: 0; list-style: none; }
+.conversion-list li { padding: .55rem 0; border-bottom: 1px solid var(--line); }
+.conversion-list li > div { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
+.conversion-list li b, .selected-conversions { font-size: .84rem; }
+.conversion-list p { font-size: .84rem; color: var(--muted); margin: .25rem 0 0; }
 .parameter { display: grid; grid-template-columns: minmax(8rem, .62fr) minmax(0, 1.6fr); gap: 1rem; padding: .56rem 0; border-top: 1px solid #e4eae2; font-size: .88rem; }
 .parameter dt code { font-size: .95em; }
 .parameter small { display: block; color: var(--muted); font-size: .74rem; }

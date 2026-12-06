@@ -57,10 +57,50 @@
     for (const label of labels) {
       for (const code of locales) terms.add(translate(label, code));
     }
-    return {element, state, kinds: groups, inputs: inputs.split(" "), text: fold([...terms].join(" "))};
+    const routes = Array.from(element.querySelectorAll("[data-route-target]"), row => ({
+      row, ...row.dataset, extensions: row.dataset.extensions.split(" ")
+    }));
+    for (const route of routes) {
+      terms.add(route.routeSource);
+      terms.add(route.routeTarget);
+    }
+    return {element, state, routes, kinds: groups, inputs: inputs.split(" "), text: fold([...terms].join(" "))};
   });
   const toolNames = new Set(tasks.map(task => fold(task.element.dataset.operation)));
   const extensions = new Set(tasks.flatMap(task => [...task.inputs, ...task.element.dataset.outputs.split(" ")]));
+  const formats = new Set([...extensions].filter(Boolean));
+  for (const task of tasks) {
+    for (const route of task.routes) {
+      formats.add(route.routeSource);
+      formats.add(route.routeTarget);
+    }
+  }
+
+  function filterRoutes(task, suffix, formatWords, state) {
+    const matches = [];
+    for (const route of task.routes) {
+      const tokens = [...route.extensions, route.routeSource, route.routeTarget, route.targetSuffix];
+      route.row.hidden = Boolean((suffix && !route.extensions.includes(suffix)) || (state && route.state !== state)
+        || !formatWords.every(word => tokens.includes(word)));
+      if (!route.row.hidden) matches.push(route);
+    }
+    const summary = task.element.querySelector("summary");
+    const selected = summary.querySelector(".selected-conversions");
+    const mixed = new Set(matches.map(route => route.state)).size > 1;
+    selected.hidden = !(suffix || formatWords.length || state || mixed);
+    for (const label of summary.querySelectorAll(".from, .to")) label.hidden = !selected.hidden;
+    selected.textContent = matches.map(r => r.routeSource.toUpperCase() + " → " + r.routeTarget.toUpperCase()
+      + (mixed ? " (" + translate(r.state) + ")" : "")).join(" · ");
+    const displayed = matches.find(r => r.state === "Ready") || matches[0];
+    if (displayed) {
+      const badge = summary.querySelector(".status");
+      badge.className = "status status-" + (mixed ? "setup" : displayed.statusClass);
+      badge.querySelector("[data-i18n]").textContent = mixed ? format("{ready} of {total} ready", {
+        ready: numbers.format(matches.filter(route => route.state === "Ready").length), total: numbers.format(matches.length)
+      }) : translate(displayed.state);
+    }
+    return matches.length > 0;
+  }
 
   function update() {
     const kind = fileType.value;
@@ -69,11 +109,15 @@
     // A filename identifies an input. A plain format name can also match an output.
     const suffix = /(?:^|\S)\.([a-z0-9]{1,12})$/.exec(query)?.[1];
     const filename = suffix && extensions.has(suffix) && !toolNames.has(query);
+    const formatWords = filename ? [] : words.filter(word => formats.has(word));
     let visible = 0;
 
     for (const task of tasks) {
+      const stateMatches = task.routes.length
+        ? filterRoutes(task, filename ? suffix : "", formatWords, availability.value)
+        : !availability.value || task.state === availability.value;
       const matches = (kind === "all" || task.kinds.includes(kind))
-        && (!availability.value || task.state === availability.value)
+        && stateMatches
         && (filename ? task.inputs.includes(suffix) : words.every(word => task.text.includes(word)));
       task.element.hidden = !matches;
       if (matches) visible += 1;
