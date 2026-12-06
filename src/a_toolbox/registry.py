@@ -290,7 +290,11 @@ def builtins():
                 conversion_task("video_convert"),
             ],
         ),
-        Provider("documents", "a_toolbox.providers.documents:run", [doc]),
+        Provider(
+            "documents",
+            "a_toolbox.providers.documents:run",
+            [doc, conversion_task("document_convert")],
+        ),
     ]
 
 

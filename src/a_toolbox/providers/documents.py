@@ -1,4 +1,4 @@
-"""Render a self-contained office document using a dedicated Writer profile."""
+"""Export self-contained office documents using a dedicated Writer profile."""
 
 import os
 import re
@@ -13,6 +13,9 @@ from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
 from a_toolbox.contracts import Product, ToolError
+from a_toolbox.routes import WRITER_FILTERS
+
+from . import document_structure
 
 
 def external_content():
@@ -23,7 +26,7 @@ def external_content():
     )
 
 
-def check_package(source, max_expanded):
+def check_package(source, max_expanded, *, editable=False):
     try:
         with zipfile.ZipFile(source) as archive:
             files = archive.infolist()
@@ -32,7 +35,11 @@ def check_package(source, max_expanded):
                     "size_limit", "The expanded document exceeds the package limit."
                 )
             names = {f.filename for f in files}
-            if source.suffix == ".docx":
+            if len(names) != len(files):
+                raise ToolError(
+                    "invalid_file", "The document contains duplicate package entries."
+                )
+            if source.suffix.lower() == ".docx":
                 if not {"[Content_Types].xml", "word/document.xml"} <= names:
                     raise ToolError("invalid_file", "The input is not a DOCX document.")
             elif (
@@ -42,11 +49,12 @@ def check_package(source, max_expanded):
                 != b"application/vnd.oasis.opendocument.text"
             ):
                 raise ToolError("invalid_file", "The input is not an ODT document.")
+            parts_for_comparison = {}
             for entry in files:
                 name = entry.filename.lower()
                 if entry.flag_bits & 1:
                     raise ToolError(
-                        "invalid_file", "Encrypted documents cannot be rendered."
+                        "invalid_file", "Encrypted documents cannot be exported."
                     )
                 parts = PurePosixPath(name).parts
                 if ".." in parts or name.startswith("/") or "\\" in name:
@@ -64,9 +72,17 @@ def check_package(source, max_expanded):
                 if not name.endswith((".xml", ".rels", ".svg", ".rdf")):
                     continue
                 xml = ElementTree.fromstring(archive.read(entry), forbid_dtd=True)
+                if editable and entry.filename in document_structure.BODY_PARTS:
+                    parts_for_comparison[entry.filename] = xml
                 instructions = []
                 for node in xml.iter():
                     tag = node.tag.rsplit("}", 1)[-1]
+                    if node.tag == document_structure.MANIFEST + "encryption-data":
+                        raise ToolError(
+                            "invalid_file", "Encrypted documents cannot be exported."
+                        )
+                    if node.get("{http://www.w3.org/XML/1998/namespace}base"):
+                        raise external_content()
                     if node.get("TargetMode", "").lower() == "external":
                         raise external_content()
                     for attr, value in node.attrib.items():
@@ -95,6 +111,25 @@ def check_package(source, max_expanded):
                                     n.startswith(local.rstrip("/") + "/") for n in names
                                 ):
                                     raise external_content()
+                            if (
+                                key == "Target"
+                                and name.endswith(".rels")
+                                and target
+                                and not target.startswith("#")
+                            ):
+                                folder = str(
+                                    PurePosixPath(entry.filename).parent.parent
+                                )
+                                local = document_structure.relationship_path(
+                                    folder, value
+                                )
+                                if local == ".." or local.startswith("../"):
+                                    raise external_content()
+                                if editable and local not in names:
+                                    raise ToolError(
+                                        "invalid_file",
+                                        "A document relationship refers to a missing package part.",
+                                    )
                         elif key == "instr":
                             instructions.append(value)
                     if tag in (
@@ -107,12 +142,21 @@ def check_package(source, max_expanded):
                         raise external_content()
                     if tag == "instrText":
                         instructions.append(node.text or "")
+                    if editable:
+                        document_structure.check_editable_element(node)
                 if re.search(
                     r"\b(?:INCLUDEPICTURE|INCLUDETEXT|DDEAUTO|DDE|LINK|DATABASE)\b",
                     "".join(instructions),
                     re.IGNORECASE,
                 ):
                     raise external_content()
+            if editable:
+                return document_structure.signature(
+                    archive,
+                    parts_for_comparison,
+                    source.suffix.lower()[1:],
+                    max_expanded,
+                )
     except (
         zipfile.BadZipFile,
         KeyError,
@@ -127,7 +171,13 @@ def check_package(source, max_expanded):
 
 
 def run(operation, source, output, arguments, context):
-    check_package(source, min(256 * 1024 * 1024, context.max_output_bytes * 2))
+    editable = operation == "document_convert"
+    source_format = source.suffix.lower()[1:]
+    target = arguments["target_format"] if editable else "pdf"
+    if editable and (target not in WRITER_FILTERS or target == source_format):
+        raise ToolError("invalid_arguments", "Select the other editable Writer format.")
+    limit = min(256 * 1024 * 1024, context.max_output_bytes * 2)
+    original = check_package(source, limit, editable=editable)
     profile = Path(context.writer_profile)
     user = profile / "user"
     user.mkdir(parents=True)
@@ -150,8 +200,9 @@ def run(operation, source, output, arguments, context):
         "--norestore",
         "--nofirststartwizard",
         "--nodefault",
+        *(["--infilter=" + WRITER_FILTERS[source_format]] if editable else []),
         "--convert-to",
-        "pdf:writer_pdf_Export",
+        f"{target}:{WRITER_FILTERS[target]}" if editable else "pdf:writer_pdf_Export",
         "--outdir",
         str(output.parent),
         str(source),
@@ -173,10 +224,39 @@ def run(operation, source, output, arguments, context):
             "LibreOffice Writer is unavailable.",
             "Restore the configured installation.",
         ) from exc
-    produced = output.parent / source.with_suffix(".pdf").name
+    produced = output.parent / source.with_suffix("." + target).name
     if result.returncode or not produced.is_file():
         raise ToolError(
-            "conversion_failed", "LibreOffice did not produce a readable PDF."
+            "conversion_failed",
+            f"LibreOffice did not produce a readable {target.upper()}.",
+        )
+    if editable:
+        try:
+            converted = check_package(produced, limit, editable=True)
+        except ToolError as exc:
+            if exc.code == "size_limit":
+                raise
+            raise ToolError(
+                "invalid_output",
+                "Writer produced an invalid or unsupported editable package.",
+            ) from exc
+        if converted != original:
+            raise ToolError(
+                "invalid_output",
+                "The editable export changed paragraph, table, picture or page-break content.",
+                "Simplify the document or export to PDF to keep its layout.",
+            )
+        produced.replace(output)
+        return Product(
+            {
+                "source_format": source_format,
+                "target_format": target,
+                "profile": "writer-" + target,
+                "filter": WRITER_FILTERS[target],
+                **original[1],
+            },
+            "LibreOffice",
+            context.versions["LibreOffice"],
         )
     produced.replace(output)
     try:
