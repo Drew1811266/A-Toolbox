@@ -5,7 +5,6 @@ import re
 import subprocess
 import zipfile
 from pathlib import Path, PurePosixPath
-from urllib.parse import unquote, urlsplit
 
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
@@ -16,17 +15,16 @@ from a_toolbox.contracts import Product, ToolError
 from a_toolbox.routes import WRITER_FILTERS
 
 from . import document_structure
+from .document_paths import (
+    checked_reference,
+    external_content,
+    scoped_nodes,
+    source_part,
+    write_working_package,
+)
 
 
-def external_content():
-    return ToolError(
-        "external_content",
-        "This export accepts self-contained documents.",
-        "Embed linked assets and remove macros, external fields and embedded executable objects.",
-    )
-
-
-def check_package(source, max_expanded, *, editable=False):
+def check_package(source, max_expanded, *, editable=False, writer_input=None):
     try:
         with zipfile.ZipFile(source) as archive:
             files = archive.infolist()
@@ -50,6 +48,7 @@ def check_package(source, max_expanded, *, editable=False):
             ):
                 raise ToolError("invalid_file", "The input is not an ODT document.")
             parts_for_comparison = {}
+            changes = {}
             for entry in files:
                 name = entry.filename.lower()
                 if entry.flag_bits & 1:
@@ -75,63 +74,32 @@ def check_package(source, max_expanded, *, editable=False):
                 if editable and entry.filename in document_structure.BODY_PARTS:
                     parts_for_comparison[entry.filename] = xml
                 instructions = []
-                for node in xml.iter():
+                part = source_part(entry.filename)
+                for index, (node, base) in enumerate(scoped_nodes(xml, part)):
                     tag = node.tag.rsplit("}", 1)[-1]
                     if node.tag == document_structure.MANIFEST + "encryption-data":
                         raise ToolError(
                             "invalid_file", "Encrypted documents cannot be exported."
                         )
-                    if node.get(
-                        "{http://www.w3.org/XML/1998/namespace}base", ""
-                    ) not in {"", ".", "./"}:
-                        raise external_content()
                     if node.get("TargetMode", "").lower() == "external":
                         raise external_content()
                     for attr, value in node.attrib.items():
                         key = attr.rsplit("}", 1)[-1]
                         if key in ("href", "src", "Target"):
-                            target = unquote(value)
-                            if (
-                                urlsplit(target).scheme
-                                or target.startswith(("//", "\\\\", "/"))
-                                and not (
-                                    key == "Target"
-                                    and target.startswith("/")
-                                    and target[1:] in names
-                                )
-                                or "\\" in target
-                            ):
-                                raise external_content()
-                            # Relative ODF links must refer to packaged data, never a sibling on disk.
-                            if (
-                                key in ("href", "src")
-                                and target
-                                and not target.startswith("#")
-                            ):
-                                local = target.removeprefix("./").split("#")[0]
-                                if local not in names and not any(
-                                    n.startswith(local.rstrip("/") + "/") for n in names
-                                ):
-                                    raise external_content()
-                            if (
-                                key == "Target"
-                                and name.endswith(".rels")
-                                and target
-                                and not target.startswith("#")
-                            ):
-                                folder = str(
-                                    PurePosixPath(entry.filename).parent.parent
-                                )
-                                local = document_structure.relationship_path(
-                                    folder, value
-                                )
-                                if local == ".." or local.startswith("../"):
-                                    raise external_content()
-                                if editable and local not in names:
-                                    raise ToolError(
-                                        "invalid_file",
-                                        "A document relationship refers to a missing package part.",
-                                    )
+                            checked = checked_reference(
+                                part,
+                                base,
+                                key,
+                                value,
+                                names,
+                                editable,
+                                relationships_part=part != entry.filename,
+                            )
+                            if checked != value:
+                                node.set(attr, checked)
+                                if writer_input is not None:
+                                    edits = changes.setdefault(entry.filename, {})
+                                    edits.setdefault(index, []).append((attr, checked))
                         elif key == "instr":
                             instructions.append(value)
                     if tag in (
@@ -152,13 +120,17 @@ def check_package(source, max_expanded, *, editable=False):
                     re.IGNORECASE,
                 ):
                     raise external_content()
+            content = None
             if editable:
-                return document_structure.signature(
+                content = document_structure.signature(
                     archive,
                     parts_for_comparison,
                     source.suffix.lower()[1:],
                     max_expanded,
                 )
+            if changes:
+                write_working_package(archive, writer_input, changes, max_expanded)
+            return content
     except (
         zipfile.BadZipFile,
         KeyError,
@@ -179,8 +151,11 @@ def run(operation, source, output, arguments, context):
     if editable and (target not in WRITER_FILTERS or target == source_format):
         raise ToolError("invalid_arguments", "Select the other editable Writer format.")
     limit = min(256 * 1024 * 1024, context.max_output_bytes * 2)
-    original = check_package(source, limit, editable=editable)
     profile = Path(context.writer_profile)
+    writer_input = profile / "input" / source.name
+    original = check_package(
+        source, limit, editable=editable, writer_input=writer_input
+    )
     user = profile / "user"
     user.mkdir(parents=True)
     user.joinpath("registrymodifications.xcu").write_text(
@@ -207,7 +182,7 @@ def run(operation, source, output, arguments, context):
         f"{target}:{WRITER_FILTERS[target]}" if editable else "pdf:writer_pdf_Export",
         "--outdir",
         str(output.parent),
-        str(source),
+        str(writer_input if writer_input.is_file() else source),
     ]
     try:
         result = subprocess.run(

@@ -468,7 +468,7 @@ def test_only_effective_table_page_breaks_are_refused(tmp_path, side, applied):
 
 
 @pytest.mark.parametrize("base", [".", "./", "file:///other/", "Pictures/"])
-def test_writer_accepts_only_neutral_xml_base(tmp_path, base):
+def test_root_xml_base_is_checked_against_its_picture(tmp_path, base):
     from a_toolbox.providers.documents import check_package
 
     source = Path(__file__).parent / "fixtures/assets/brief.odt"
@@ -494,7 +494,20 @@ def test_writer_accepts_only_neutral_xml_base(tmp_path, base):
             assert failure.value.code == "external_content"
 
 
-def test_legacy_pdf_keeps_packaged_picture_with_relative_xml_base(service):
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (b"<office:document-content ", b'<office:document-content xml:base="./" '),
+        (
+            b'<text:p text:style-name="Body">A-Toolbox',
+            b'<text:p xml:base="Pictures/" text:style-name="Body">A-Toolbox',
+        ),
+    ],
+    ids=["root-current-directory", "text-only-subtree"],
+)
+def test_legacy_pdf_keeps_packaged_picture_with_relative_xml_base(
+    service, before, after
+):
     root = service.workspace.root
     candidate = root / "relative.odt"
     copy_package(
@@ -503,8 +516,8 @@ def test_legacy_pdf_keeps_packaged_picture_with_relative_xml_base(service):
         {
             "content.xml": [
                 (
-                    b"<office:document-content ",
-                    b'<office:document-content xml:base="./" ',
+                    before,
+                    after,
                 )
             ]
         },
@@ -513,3 +526,159 @@ def test_legacy_pdf_keeps_packaged_picture_with_relative_xml_base(service):
     pages = PdfReader(root / result["output"]["path"]).pages
     assert len(pages) == result["properties"]["page_count"] == 2
     assert len(pages[0].images) == 1 and "Second page marker" in pages[1].extract_text()
+
+
+def scoped_picture_changes(fmt):
+    if fmt == "odt":
+        return {
+            "content.xml": [
+                (
+                    b'<text:p text:style-name="Body">A-Toolbox',
+                    b'<text:p xml:base="Unused/" text:style-name="Body">A-Toolbox',
+                ),
+                (b"<draw:frame ", b'<draw:frame xml:base="Pictures/nested/" '),
+                (
+                    b'xlink:href="Pictures/marker.png"',
+                    b'xml:base="../" xlink:href="marker.png"',
+                ),
+            ]
+        }
+    return {
+        "word/document.xml": [
+            (
+                b"<w:p><w:r><w:t>A-Toolbox",
+                b'<w:p xml:base="Unused/"><w:r><w:t>A-Toolbox',
+            ),
+        ],
+        "word/_rels/document.xml.rels": [
+            (
+                b'Target="media/image1.png"',
+                b'xml:base="media/index.xml" Target="image1.png"',
+            ),
+        ],
+    }
+
+
+@pytest.mark.parametrize(("first", "target"), [("docx", "odt"), ("odt", "docx")])
+def test_scoped_xml_bases_keep_the_packaged_picture_in_both_exports(
+    service, first, target, monkeypatch
+):
+    from functools import partial
+    from tempfile import TemporaryDirectory
+
+    root = service.workspace.root
+    profiles = root / "private-profiles"
+    profiles.mkdir()
+    monkeypatch.setattr(
+        "a_toolbox.runtime.TemporaryDirectory",
+        partial(TemporaryDirectory, dir=profiles),
+    )
+    candidate = root / ("scoped." + first)
+    changes = scoped_picture_changes(first)
+    if first == "odt":
+        changes["META-INF/manifest.xml"] = [
+            (
+                b"</manifest:manifest>",
+                b'<manifest:file-entry manifest:full-path="marker.png" manifest:media-type="image/png"/></manifest:manifest>',
+            )
+        ]
+    copy_package(root / ("brief." + first), candidate, changes)
+    # Writer must choose the image under the applicable base even when the
+    # same basename independently exists at the unscoped location.
+    with ZipFile(candidate, "a") as package:
+        package.writestr(
+            "word/image1.png" if first == "docx" else "marker.png",
+            (root / "alpha.png").read_bytes(),
+        )
+    original = hashlib.sha256(candidate.read_bytes()).digest()
+    pdf = invoke(service, "document_to_pdf", path=candidate.name)
+    pages = PdfReader(root / pdf["output"]["path"]).pages
+    assert len(pages) == 2 and len(pages[0].images) == 1
+    assert "Second page marker" in pages[1].extract_text()
+    editable = invoke(
+        service, "document_convert", path=candidate.name, target_format=target
+    )
+    with ZipFile(root / editable["output"]["path"]) as package:
+        image = next(
+            n
+            for n in package.namelist()
+            if n.startswith(("Pictures/", "word/media/")) and not n.endswith("/")
+        )
+        assert (
+            hashlib.sha256(package.read(image)).hexdigest()
+            == "51677bb48cda5320f184a031e5bd9a313ef36c06961b94dbe17da71fe8953dd5"
+        )
+    assert hashlib.sha256(candidate.read_bytes()).digest() == original
+    assert not list(profiles.iterdir())
+    assert not [
+        p for p in (root / "exports/.a-toolbox-staging").iterdir() if p.is_dir()
+    ]
+
+
+@pytest.mark.parametrize("fmt", ["docx", "odt"])
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "../../../../outside.png",
+        "https://example.invalid/image.png",
+        "%2e%2e/%2e%2e/%2e%2e/%2e%2e/outside.png",
+    ],
+)
+def test_scoped_base_cannot_resolve_an_external_picture(tmp_path, fmt, ref):
+    from a_toolbox.providers.documents import check_package
+
+    changes = scoped_picture_changes(fmt)
+    if fmt == "odt":
+        changes["content.xml"].append(
+            (b'xlink:href="marker.png"', f'xlink:href="{ref}"'.encode())
+        )
+    else:
+        changes["word/_rels/document.xml.rels"].append(
+            (b'Target="image1.png"', f'Target="{ref}"'.encode())
+        )
+    candidate = tmp_path / ("scoped." + fmt)
+    copy_package(
+        Path(__file__).parent / "fixtures/assets" / ("brief." + fmt), candidate, changes
+    )
+    for editable in (False, True):
+        with pytest.raises(ToolError) as failure:
+            check_package(candidate, 1 << 24, editable=editable)
+        assert failure.value.code == "external_content"
+
+
+@pytest.mark.parametrize("fmt", ["docx", "odt"])
+def test_text_only_local_base_preserves_the_original_writer_input(tmp_path, fmt):
+    from a_toolbox.providers.documents import check_package
+
+    native = Path(__file__).parent / "fixtures/assets" / ("brief." + fmt)
+    part = "content.xml" if fmt == "odt" else "word/document.xml"
+    changes = scoped_picture_changes(fmt)[part][:1]
+    candidate = tmp_path / ("text-only." + fmt)
+    copy_package(native, candidate, {part: changes})
+    working = tmp_path / "private" / candidate.name
+    actual = check_package(candidate, 1 << 24, editable=True, writer_input=working)
+    assert actual == check_package(native, 1 << 24, editable=True)
+    assert not working.exists()
+
+
+def test_custom_xml_target_metadata_is_not_an_opc_relationship(tmp_path):
+    from a_toolbox.providers.documents import check_package
+
+    native = Path(__file__).parent / "fixtures/assets/brief.docx"
+    candidate = tmp_path / "metadata.docx"
+    copy_package(
+        native,
+        candidate,
+        {
+            "customXml/item1.xml": [
+                (
+                    b"<b:Sources ",
+                    b'<b:Sources xml:base="Metadata/" Target="Bibliography" ',
+                )
+            ]
+        },
+    )
+    for editable in (False, True):
+        assert check_package(candidate, 1 << 24, editable=editable) == check_package(
+            native, 1 << 24, editable=editable
+        )

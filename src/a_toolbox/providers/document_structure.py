@@ -3,7 +3,7 @@
 import hashlib
 import posixpath
 from collections import Counter
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 from a_toolbox.contracts import ToolError
 from a_toolbox.writer_probe import CONTENT, NAMESPACES, ROOT_TAG
@@ -101,7 +101,7 @@ def check_editable_element(node):
 
 
 def relationship_path(source_folder, target):
-    path = unquote(target).partition("#")[0]
+    path = unquote(urlsplit(target).path)
     return posixpath.normpath(posixpath.join(source_folder, path)).lstrip("/")
 
 
