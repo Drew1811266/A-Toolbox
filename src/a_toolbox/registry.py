@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 from importlib import metadata, util
 from pathlib import Path
 
@@ -14,44 +14,18 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
 from . import models
+from .capabilities import Capabilities
 from .config import ENGINE_NAME, Settings
+from .contracts import ToolError
 from .messages import Message
+from .routes import EXTENSION, Route, Task, conversion_task  # noqa: F401 - public registry factory
 
 MATTING_EXTRA_HINT = "Install the matting extra for Pillow, NumPy and ONNX Runtime."
 NARRATION_EXTRA_HINT = (
     "Install or repair the narration extra for the local speech synthesizer."
 )
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,95}\Z")
-EXTENSION = re.compile(r"[a-z0-9]{1,12}\Z")
 MODULE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*\Z")
-
-
-@dataclass
-class Task:
-    name: str
-    title: str
-    description: str
-    input_label: str
-    output_label: str
-    formats: dict
-    parameters: dict = field(default_factory=dict)
-    required: list[str] = field(default_factory=list)
-
-    @property
-    def input_schema(self):
-        return {
-            "type": "object",
-            "properties": {
-                "path": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "File path relative to this workspace.",
-                },
-                **self.parameters,
-            },
-            "required": ["path", *self.required],
-            "additionalProperties": False,
-        }
 
 
 @dataclass
@@ -64,15 +38,114 @@ class Provider:
 
 
 @dataclass
+class RouteStatus:
+    route: Route
+    state: str
+    hint: str
+
+    def public(self):
+        route = self.route
+        return {
+            "source": route.source,
+            "target": route.target,
+            "extensions": list(route.extensions),
+            "suffix": route.suffix,
+            "mime_type": route.mime_type,
+            "profile": route.profile,
+            "constraints": route.constraints,
+            "losses": route.losses,
+            "state": self.state,
+            "hint": self.hint,
+        }
+
+
+@dataclass
 class Row:
     provider: Provider
     task: Task
     state: str
     hint: str
+    available: InitVar[set[str] | None] = None
+    routes: tuple[RouteStatus, ...] = field(init=False)
+
+    def __post_init__(self, available):
+        directions = []
+        for route in self.task.directions():
+            state, hint = self.state, self.hint
+            if state == "Ready" and available is not None:
+                absent = [need for need in route.needs if need not in available]
+                if absent:
+                    state = "Needs setup"
+                    hint = Message(
+                        "Install a build with the following capabilities: {capabilities}.",
+                        capabilities=", ".join(absent),
+                    )
+            directions.append(RouteStatus(route, state, hint))
+        self.routes = tuple(directions)
+        if self.task.routes and not any(r.state == "Ready" for r in self.routes):
+            self.state, self.hint = self.routes[0].state, self.routes[0].hint
+
+    @property
+    def input_schema(self):
+        schema = self.task.input_schema
+        if self.task.routes:
+            schema["properties"]["target_format"]["enum"] = sorted(
+                {row.route.target for row in self.routes if row.state == "Ready"}
+            )
+        return schema
+
+    def resolve(self, suffix, arguments):
+        candidates = [r for r in self.routes if suffix in r.route.extensions]
+        if not candidates:
+            raise ToolError(
+                "unsupported_format", f"Accepted files: {self.task.input_label}."
+            )
+        if not self.task.routes:
+            return candidates[0].route
+        source = candidates[0].route.source
+        target = arguments["target_format"]
+        if target == source:
+            raise ToolError(
+                "invalid_arguments",
+                f"The source is already {source}.",
+                "Choose a different target_format.",
+            )
+        for entry in candidates:
+            route = entry.route
+            if route.target == target:
+                if entry.state != "Ready":
+                    raise ToolError(
+                        "dependency_unavailable",
+                        f"The {source} to {target} conversion needs setup.",
+                        entry.hint,
+                    )
+                if invalid := arguments.keys() - {
+                    "path",
+                    "target_format",
+                    *route.options,
+                }:
+                    raise ToolError(
+                        "invalid_arguments",
+                        f"Options unavailable for {source} to {target}: {', '.join(sorted(invalid))}.",
+                    )
+                return route
+        targets = ", ".join(
+            sorted({r.route.target for r in candidates if r.state == "Ready"})
+        )
+        hint = (
+            f"Available targets for {source}: {targets}."
+            if targets
+            else str(candidates[0].hint)
+        )
+        raise ToolError(
+            "unsupported_format",
+            f"Unsupported conversion from {source} to {target}.",
+            hint,
+        )
 
     def public(self):
         task = self.task
-        return {
+        data = {
             "provider": self.provider.id,
             "id": task.name,
             "name": task.title,
@@ -82,6 +155,9 @@ class Row:
             "state": self.state,
             "hint": str(self.hint),
         }
+        if task.routes:
+            data["routes"] = [r.public() for r in self.routes]
+        return data
 
 
 def missing(names, hint):
@@ -230,6 +306,10 @@ def read_extension(ep) -> Provider:
     data = json.loads(descriptor.read_text(encoding="utf-8"))
     if not MODULE.fullmatch(data["handler"]):
         raise ValueError("Invalid provider handler.")
+    if any("routes" in item for item in data["operations"]):
+        raise ValueError(
+            "External descriptors cannot declare directed routes in interface major 1."
+        )
     tasks = [Task(**item) for item in data["operations"]]
     for task in tasks:
         if not NAME.fullmatch(task.name) or not all(
@@ -317,6 +397,8 @@ class Registry:
     def __init__(self, settings: Settings):
         self.engines = {}
         self.versions = {}
+        self.capabilities = set()
+        self._native = Capabilities(probe)
         self.issues = []
         self.rows = []
         providers = builtins()
@@ -399,11 +481,13 @@ class Registry:
                         "Unavailable",
                         Message("Conflicting tool name {name}.", name=task.name),
                     )
-                self.rows.append(Row(p, task, state, hint))
+                self.rows.append(Row(p, task, state, hint, self.capabilities))
         self.ready = {row.task.name: row for row in self.rows if row.state == "Ready"}
 
     def _check(self, declaration: Provider, settings: Settings):
         provider = declaration.id
+        task_names = {t.name for t in declaration.tasks}
+        directed = any(t.routes for t in declaration.tasks)
 
         if provider == "image":
             if util.find_spec("PIL") is not None:
@@ -414,20 +498,24 @@ class Registry:
             if "Pillow" not in self.versions:
                 return {
                     **missing(
-                        ["image_resize"],
+                        ["image_resize", "image_convert"],
                         "Install or repair the image extra for Pillow.",
                     ),
                     **missing(["image_remove_background"], MATTING_EXTRA_HINT),
                 }
-            if hint := self._matting_setup(declaration, settings):
+            if directed:
+                self.capabilities.update(self._native.pillow(self.versions["Pillow"]))
+            if "image_remove_background" in task_names and (
+                hint := self._matting_setup(declaration, settings)
+            ):
                 return missing(["image_remove_background"], hint)
         elif provider == "documents":
             if not all(util.find_spec(m) for m in ("pypdf", "defusedxml")):
-                return missing(["document_to_pdf"], "Install the documents extra.")
+                return missing(task_names, "Install the documents extra.")
             exe = settings.executable("soffice")
             if not exe:
                 return missing(
-                    ["document_to_pdf"],
+                    task_names,
                     "Install LibreOffice Writer or set engines.soffice.",
                 )
             with tempfile.TemporaryDirectory() as profile:
@@ -439,17 +527,22 @@ class Registry:
                 ).strip()
             parts = version.split()
             if len(parts) < 2 or parts[0] != "LibreOffice":
-                return missing(
-                    ["document_to_pdf"], "Configure a LibreOffice Writer executable."
-                )
+                return missing(task_names, "Configure a LibreOffice Writer executable.")
             self.engines["soffice"] = exe
             self.versions["LibreOffice"] = parts[1]
+            if directed:
+                routes = [route for task in declaration.tasks for route in task.routes]
+                try:
+                    self.capabilities.update(self._native.writer(exe, version, routes))
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    return missing(
+                        [task.name for task in declaration.tasks if task.routes],
+                        "Configure a LibreOffice Writer executable.",
+                    )
         elif provider == "media":
-            names = [
-                task.name for task in declaration.tasks if task.name != "text_to_speech"
-            ]
+            names = task_names - {"text_to_speech"}
             try:
-                states = self._ffmpeg_setup(settings, names)
+                states = self._ffmpeg_setup(settings, names, directed)
             except (OSError, ValueError, subprocess.SubprocessError) as exc:
                 failure = (
                     "Unavailable",
@@ -459,7 +552,9 @@ class Registry:
                     ),
                 )
                 states = dict.fromkeys(names, failure)
-            if hint := self._narration_setup(declaration, settings):
+            if "text_to_speech" in task_names and (
+                hint := self._narration_setup(declaration, settings)
+            ):
                 states.update(missing(["text_to_speech"], hint))
             return states
         else:
@@ -476,7 +571,7 @@ class Registry:
                 self.engines[engine] = executable
         return {}
 
-    def _ffmpeg_setup(self, settings, names):
+    def _ffmpeg_setup(self, settings, names, directed):
         for name in ("ffmpeg", "ffprobe"):
             exe = settings.executable(name)
             if not exe:
@@ -498,28 +593,21 @@ class Registry:
                 )
             self.engines[name] = exe
             self.versions[name] = version[2]
-        exe = self.engines["ffmpeg"]
-        filters = set(
-            re.findall(
-                r"^\s*[.A-Z|]+\s+(\w+)\s",
-                probe(exe, "-hide_banner", "-filters"),
-                re.MULTILINE,
+
+        def table(engine, kind):
+            values = self._native.ffmpeg_table(
+                self.engines[engine], self.versions[engine], kind + "s"
             )
-        )
-        encoders = set(
-            re.findall(
-                r"^\s*[.A-Z]+\s+(\w+)\s",
-                probe(exe, "-hide_banner", "-encoders"),
-                re.MULTILINE,
-            )
-        )
-        decoders = set(
-            re.findall(
-                r"^\s*[.A-Z]+\s+(\w+)\s",
-                probe(exe, "-hide_banner", "-decoders"),
-                re.MULTILINE,
-            )
-        )
+            self.capabilities.update(f"{engine}.{kind}.{value}" for value in values)
+            return values
+
+        filters = table("ffmpeg", "filter")
+        encoders = table("ffmpeg", "encoder")
+        decoders = table("ffmpeg", "decoder")
+        if directed:
+            table("ffmpeg", "demuxer")
+            table("ffmpeg", "muxer")
+            table("ffprobe", "demuxer")
         states = {}
         if not (
             {"atrim", "asetpts"} <= filters

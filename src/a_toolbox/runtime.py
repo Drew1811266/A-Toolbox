@@ -52,18 +52,20 @@ class Runtime:
         try:
             source = self.workspace.source_path(arguments["path"])
             ext = source.suffix.lower().lstrip(".")
-            if ext not in row.task.formats:
-                raise ToolError(
-                    "unsupported_format", f"Accepted files: {row.task.input_label}."
-                )
-            suffix, mime_type = row.task.formats[ext]
+            route = row.resolve(ext, arguments)
             async with (
                 asyncio.timeout(limits.timeout_seconds),
                 self.workspace.prepare(
                     arguments["path"], limits.max_input_bytes
                 ) as job,
             ):
-                candidate = job.output_dir / ("result." + suffix)
+                if source != self.workspace.root / job.relative_source:
+                    raise ToolError(
+                        "source_changed",
+                        "The source changed before it could be read.",
+                        retryable=True,
+                    )
+                candidate = job.output_dir / ("result." + route.suffix)
                 payload = {
                     "handler": row.provider.handler,
                     "operation": name,
@@ -105,7 +107,9 @@ class Runtime:
                         "invalid_output",
                         "The provider did not create the expected file.",
                     )
-                final = job.output_dir / (Path(job.relative_source).stem + "." + suffix)
+                final = job.output_dir / (
+                    Path(job.relative_source).stem + "." + route.suffix
+                )
                 if candidate != final:
                     candidate.rename(final)
                 size = final.stat().st_size
@@ -113,7 +117,11 @@ class Runtime:
                 return {
                     "operation": name,
                     "source": {"path": job.relative_source},
-                    "output": {"path": relative, "mime_type": mime_type, "bytes": size},
+                    "output": {
+                        "path": relative,
+                        "mime_type": route.mime_type,
+                        "bytes": size,
+                    },
                     "properties": product.properties,
                     "engine": {"name": product.engine, "version": product.version},
                 }

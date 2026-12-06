@@ -49,7 +49,7 @@ def create_server(runtime):
                     name=t.name,
                     title=t.title,
                     description=f"{t.description} Input: {t.input_label}. Output: {t.output_label}.",
-                    inputSchema=t.input_schema,
+                    inputSchema=row.input_schema,
                     outputSchema=RESULT_SCHEMA,
                 )
             )
