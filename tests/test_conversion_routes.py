@@ -419,6 +419,90 @@ def test_writer_trial_rejects_a_corrupt_export_with_the_fixture_text(
     assert failure.value.code == "invalid_output"
 
 
+@pytest.mark.parametrize(
+    ("target", "kind"),
+    [
+        ("odt", "spreadsheet"),
+        ("odt", "wrong-mime"),
+        ("odt", "spreadsheet-body"),
+        ("docx", "template"),
+        ("docx", "macro-enabled"),
+        ("docx", "table-only"),
+    ],
+)
+def test_writer_trial_checks_the_document_type_and_original_body_paragraph(
+    tmp_path, monkeypatch, target, kind
+):
+    from zipfile import ZipFile
+
+    from a_toolbox import writer_probe
+    from a_toolbox.contracts import WorkerContext
+
+    source = tmp_path / ("sample.docx" if target == "odt" else "sample.odt")
+    output = tmp_path / f"sample.{target}"
+    marker = "A-Toolbox filter check"
+
+    def other_document(*args, **kwargs):
+        with ZipFile(output, "w") as package:
+            if target == "odt":
+                mime = "application/vnd.oasis.opendocument." + (
+                    "spreadsheet" if kind in {"spreadsheet", "wrong-mime"} else "text"
+                )
+                package.writestr("mimetype", mime)
+                package.writestr(
+                    "META-INF/manifest.xml",
+                    f'''
+<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">
+<manifest:file-entry manifest:full-path="/" manifest:media-type="{mime}"/>
+<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>''',
+                )
+                paragraph = f"<text:p>{marker}</text:p>"
+                if kind == "wrong-mime":
+                    body = f"<office:text>{paragraph}</office:text>"
+                else:
+                    body = (
+                        f'<office:spreadsheet><table:table table:name="Sheet1"><table:table-row>'
+                        f'<table:table-cell office:value-type="string">{paragraph}</table:table-cell>'
+                        "</table:table-row></table:table></office:spreadsheet>"
+                    )
+                package.writestr(
+                    "content.xml",
+                    f"""
+<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+ xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">
+<office:body>{body}</office:body></office:document-content>""",
+                )
+            else:
+                types = {
+                    "template": "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml",
+                    "macro-enabled": "application/vnd.ms-word.document.macroEnabled.main+xml",
+                    "table-only": "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+                }
+                package.writestr(
+                    "[Content_Types].xml",
+                    f'''
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Override PartName="/word/document.xml" ContentType="{types[kind]}"/></Types>''',
+                )
+                paragraph = f"<w:p><w:r><w:t>{marker}</w:t></w:r></w:p>"
+                if kind == "table-only":
+                    paragraph = f"<w:tbl><w:tr><w:tc>{paragraph}</w:tc></w:tr></w:tbl>"
+                package.writestr(
+                    "word/document.xml",
+                    f"""
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:body>{paragraph}</w:body></w:document>""",
+                )
+
+    monkeypatch.setattr(writer_probe.subprocess, "run", other_document)
+    context = WorkerContext(
+        {"soffice": "soffice"}, {}, 1, 1024 * 1024, str(tmp_path / "profile")
+    )
+    with pytest.raises(ToolError) as failure:
+        writer_probe.try_filters("probe", source, output, {}, context)
+    assert failure.value.code == "invalid_output"
+
+
 def test_writer_named_filter_trials_reopen_both_native_packages(settings):
     from a_toolbox.capabilities import qualify_writer
 

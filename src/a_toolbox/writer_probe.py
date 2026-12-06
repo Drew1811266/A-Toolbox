@@ -19,6 +19,12 @@ ROOT_TAG = {
     "docx": "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}document",
     "odt": "{urn:oasis:names:tc:opendocument:xmlns:office:1.0}document-content",
 }
+NAMESPACES = {
+    "office": "urn:oasis:names:tc:opendocument:xmlns:office:1.0",
+    "text": "urn:oasis:names:tc:opendocument:xmlns:text:1.0",
+    "w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+    "ct": "http://schemas.openxmlformats.org/package/2006/content-types",
+}
 
 
 def write_sample(path, fmt):
@@ -94,13 +100,9 @@ def try_filters(operation, source, output, arguments, context):
     )
     try:
         with ZipFile(output) as package:
-            member = package.getinfo(CONTENT[target])
-            if member.file_size > context.max_output_bytes:
-                raise ValueError("Oversized filter-check document.")
-            root = ElementTree.fromstring(package.read(member))
-            verified = root.tag == ROOT_TAG[target] and MARKER in "".join(
-                root.itertext()
-            )
+            verified = sum(
+                member.file_size for member in package.infolist()
+            ) <= context.max_output_bytes and matches_sample(package, target)
     except (OSError, ValueError, KeyError, BadZipFile, ElementTree.ParseError):
         verified = False
     if not verified:
@@ -109,6 +111,30 @@ def try_filters(operation, source, output, arguments, context):
             "Writer did not produce the expected filter-check document.",
         )
     return Product({}, "LibreOffice", "probe")
+
+
+def matches_sample(package, target):
+    root = ElementTree.fromstring(package.read(CONTENT[target]))
+    if root.tag != ROOT_TAG[target]:
+        return False
+    if target == "odt":
+        if package.read("mimetype") != b"application/vnd.oasis.opendocument.text":
+            return False
+        paragraphs = root.findall("office:body/office:text/text:p", NAMESPACES)
+        return any("".join(p.itertext()) == MARKER for p in paragraphs)
+    types = ElementTree.fromstring(package.read("[Content_Types].xml"))
+    overrides = types.findall("ct:Override[@PartName='/word/document.xml']", NAMESPACES)
+    if types.tag != "{" + NAMESPACES["ct"] + "}Types" or [
+        o.get("ContentType") for o in overrides
+    ] != [
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+    ]:
+        return False
+    paragraphs = root.findall("w:body/w:p", NAMESPACES)
+    return any(
+        "".join(t.text or "" for t in p.findall(".//w:t", NAMESPACES)) == MARKER
+        for p in paragraphs
+    )
 
 
 async def _trial(executable, temp, fmt, target):
