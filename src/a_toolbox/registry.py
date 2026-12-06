@@ -43,6 +43,13 @@ class RouteStatus:
     state: str
     hint: str
 
+    def unavailable_error(self):
+        return ToolError(
+            "dependency_unavailable",
+            f"The {self.route.source} to {self.route.target} conversion needs setup.",
+            self.hint,
+        )
+
     def public(self):
         route = self.route
         return {
@@ -83,7 +90,25 @@ class Row:
             directions.append(RouteStatus(route, state, hint))
         self.routes = tuple(directions)
         if self.task.routes and not any(r.state == "Ready" for r in self.routes):
-            self.state, self.hint = self.routes[0].state, self.routes[0].hint
+            self.state = self.routes[0].state
+            self.hint = self._setup_hint(self.routes)
+
+    @staticmethod
+    def _setup_hint(routes):
+        first = routes[0].hint
+        if all(entry.hint == first for entry in routes):
+            return first
+        return "See the setup instructions for each conversion in toolbox_status."
+
+    def find_route(self, suffix, target):
+        return next(
+            (
+                entry
+                for entry in self.routes
+                if suffix in entry.route.extensions and entry.route.target == target
+            ),
+            None,
+        )
 
     @property
     def input_schema(self):
@@ -95,6 +120,22 @@ class Row:
         return schema
 
     def resolve(self, suffix, arguments):
+        if self.task.routes:
+            target = arguments["target_format"]
+            if entry := self.find_route(suffix, target):
+                if entry.state != "Ready":
+                    raise entry.unavailable_error()
+                route = entry.route
+                if invalid := arguments.keys() - {
+                    "path",
+                    "target_format",
+                    *route.options,
+                }:
+                    raise ToolError(
+                        "invalid_arguments",
+                        f"Options unavailable for {route.source} to {target}: {', '.join(sorted(invalid))}.",
+                    )
+                return route
         candidates = [r for r in self.routes if suffix in r.route.extensions]
         if not candidates:
             raise ToolError(
@@ -103,39 +144,19 @@ class Row:
         if not self.task.routes:
             return candidates[0].route
         source = candidates[0].route.source
-        target = arguments["target_format"]
         if target == source:
             raise ToolError(
                 "invalid_arguments",
                 f"The source is already {source}.",
                 "Choose a different target_format.",
             )
-        for entry in candidates:
-            route = entry.route
-            if route.target == target:
-                if entry.state != "Ready":
-                    raise ToolError(
-                        "dependency_unavailable",
-                        f"The {source} to {target} conversion needs setup.",
-                        entry.hint,
-                    )
-                if invalid := arguments.keys() - {
-                    "path",
-                    "target_format",
-                    *route.options,
-                }:
-                    raise ToolError(
-                        "invalid_arguments",
-                        f"Options unavailable for {source} to {target}: {', '.join(sorted(invalid))}.",
-                    )
-                return route
         targets = ", ".join(
             sorted({r.route.target for r in candidates if r.state == "Ready"})
         )
         hint = (
             f"Available targets for {source}: {targets}."
             if targets
-            else str(candidates[0].hint)
+            else self._setup_hint(candidates)
         )
         raise ToolError(
             "unsupported_format",

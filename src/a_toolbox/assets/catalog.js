@@ -58,7 +58,7 @@
       for (const code of locales) terms.add(translate(label, code));
     }
     const routes = Array.from(element.querySelectorAll("[data-route-target]"), row => ({
-      row, ...row.dataset, extensions: row.dataset.extensions.split(" ")
+      row, ...row.dataset, extensions: row.dataset.extensions.split(" "), hint: row.querySelector(".route-hint")
     }));
     for (const route of routes) {
       terms.add(route.routeSource);
@@ -85,6 +85,15 @@
       if (!route.row.hidden) matches.push(route);
     }
     const summary = task.element.querySelector("summary");
+    const remedy = summary.querySelector(".remedy");
+    const generalHint = remedy.querySelector("[data-i18n]");
+    const selectedHint = remedy.querySelector(".selected-hint");
+    const hints = new Set(matches.map(route => route.hint?.textContent || ""));
+    const specific = hints.size === 1;
+    selectedHint.textContent = specific ? matches[0].hint?.textContent || "" : "";
+    selectedHint.hidden = !selectedHint.textContent;
+    if (generalHint) generalHint.hidden = specific;
+    remedy.hidden = selectedHint.hidden && (!generalHint || generalHint.hidden);
     const selected = summary.querySelector(".selected-conversions");
     const mixed = new Set(matches.map(route => route.state)).size > 1;
     selected.hidden = !(suffix || formatWords.length || state || mixed);

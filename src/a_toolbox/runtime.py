@@ -29,6 +29,17 @@ class Runtime:
         if row is None:
             known = next((r for r in self.registry.rows if r.task.name == name), None)
             if known:
+                path = arguments.get("path") if isinstance(arguments, dict) else None
+                if (
+                    known.state == "Needs setup"
+                    and known.task.routes
+                    and isinstance(path, str)
+                ):
+                    entry = known.find_route(
+                        Path(path).suffix[1:].lower(), arguments.get("target_format")
+                    )
+                    if entry:
+                        raise entry.unavailable_error()
                 raise ToolError(
                     "dependency_unavailable",
                     f"{known.task.title} is {known.state.lower()}.",

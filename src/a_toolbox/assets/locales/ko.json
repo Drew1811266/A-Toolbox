@@ -1,5 +1,6 @@
 {
   "Task library": "작업 라이브러리",
+  "See the setup instructions for each conversion in toolbox_status.": "각 변환에 필요한 설정은 toolbox_status에서 확인하세요.",
   "Supported conversions": "지원하는 형식 변환",
   "Convert an image": "이미지 형식 변환",
   "Convert a still image between JPEG and PNG.": "정지 이미지를 JPEG 또는 PNG로 변환합니다.",

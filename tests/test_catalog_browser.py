@@ -12,7 +12,7 @@ import pytest
 
 from a_toolbox.catalog import render
 from a_toolbox.messages import Message
-from a_toolbox.registry import Provider, Row, Task, builtins
+from a_toolbox.registry import Provider, Row, Task, builtins, conversion_task
 
 
 def browser_path():
@@ -256,6 +256,48 @@ def test_filename_and_availability_filter_each_conversion_direction(check_browse
         if (!task.hidden) throw Error("An unrelated direction matched Needs setup");
         change("availability", "Ready");
         if (task.hidden || pairs() !== "jpeg/png") throw Error("JPEG alias did not match");
+        document.documentElement.dataset.check = "passed";
+      } catch (e) { document.documentElement.dataset.check = e.message; }
+    """,
+    )
+
+
+def test_filename_shows_only_the_matching_audio_setup_hint_in_each_language(
+    check_browser,
+):
+    task = conversion_task("audio_convert")
+    available = {need for route in task.routes for need in route.needs} - {
+        "ffmpeg.encoder.flac",
+        "ffmpeg.muxer.wav",
+    }
+    row = Row(Provider("media", "demo:run", [task]), task, "Ready", "", available)
+    page = render(SimpleNamespace(rows=[row], issues=[]))
+    check_browser(
+        page,
+        """
+      try {
+        const task = document.querySelector('[data-operation="audio_convert"]');
+        const change = (id, value) => {
+          const el = document.getElementById(id);
+          el.value = value;
+          el.dispatchEvent(new Event(id === "task-search" ? "input" : "change"));
+        };
+        const remedy = () => task.querySelector("summary .remedy").innerText.trim();
+        const general = new Set(), specific = new Set();
+        for (const locale of ["en", "zh-Hans", "es", "fr", "ja", "ko"]) {
+          change("language", locale);
+          change("task-search", "interview.FLAC");
+          if (task.hidden || !remedy().includes("ffmpeg.muxer.wav") || remedy().includes("ffmpeg.encoder.flac"))
+            throw Error(locale + " FLAC input: " + remedy());
+          specific.add(remedy());
+          change("task-search", "interview.wav");
+          if (!remedy().includes("ffmpeg.encoder.flac") || remedy().includes("ffmpeg.muxer.wav"))
+            throw Error(locale + " WAV input: " + remedy());
+          change("task-search", "");
+          if (!remedy().includes("toolbox_status")) throw Error(locale + " whole task: " + remedy());
+          general.add(remedy());
+        }
+        if (specific.size !== 6 || general.size !== 6) throw Error("Setup instructions fell back to English");
         document.documentElement.dataset.check = "passed";
       } catch (e) { document.documentElement.dataset.check = e.message; }
     """,

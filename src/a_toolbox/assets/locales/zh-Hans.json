@@ -1,5 +1,6 @@
 {
   "Task library": "任务库",
+  "See the setup instructions for each conversion in toolbox_status.": "请在 toolbox_status 中查看各个转换方向的设置说明。",
   "Supported conversions": "支持的格式转换",
   "Convert an image": "转换图像格式",
   "Convert a still image between JPEG and PNG.": "在 JPEG 和 PNG 之间转换静态图像。",

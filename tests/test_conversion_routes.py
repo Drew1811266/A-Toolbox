@@ -148,7 +148,9 @@ def test_old_descriptor_cannot_opt_into_directed_routes(tmp_path):
         declarations.read_extension(ep)
 
 
-def media_registry(settings, monkeypatch, tmp_path, *, flac_encoder, probe_mov=True):
+def media_registry(
+    settings, monkeypatch, tmp_path, *, flac_encoder, wav_muxer=True, probe_mov=True
+):
     audio = declarations.conversion_task("audio_convert")
     video = declarations.conversion_task("video_convert")
     media = Provider("media", "a_toolbox.providers.media:run", [audio, video])
@@ -173,7 +175,8 @@ def media_registry(settings, monkeypatch, tmp_path, *, flac_encoder, probe_mov=T
             "-encoders": " A....D pcm_s16le PCM\n"
             + (" A....D flac FLAC\n" if flac_encoder else ""),
             "-demuxers": " D   mov,mp4,m4a,3gp,3g2,mj2  QuickTime\n D   wav  WAV\n D   flac  FLAC\n",
-            "-muxers": "  E  mov QuickTime\n  E  mp4 MP4\n  E  wav WAV\n  E  flac FLAC\n  E  s16le PCM\n",
+            "-muxers": "  E  mov QuickTime\n  E  mp4 MP4\n  E  flac FLAC\n  E  s16le PCM\n"
+            + ("  E  wav WAV\n" if wav_muxer else ""),
             "-filters": "",
         }[flag]
 
@@ -247,6 +250,47 @@ def test_mcp_partial_readiness_schema_and_native_queries(
     assert all(count == 1 for count in calls.values())
 
 
+def test_unavailable_audio_conversions_report_setup_for_the_requested_direction(
+    settings, monkeypatch, tmp_path
+):
+    runtime, _ = media_registry(
+        settings, monkeypatch, tmp_path, flac_encoder=False, wav_muxer=False
+    )
+
+    async def inspect():
+        async with create_connected_server_and_client_session(
+            create_server(runtime)
+        ) as client:
+            assert "audio_convert" not in {
+                t.name for t in (await client.list_tools()).tools
+            }
+            tasks = (await client.call_tool("toolbox_status", {})).structuredContent[
+                "tasks"
+            ]
+            audio = next(t for t in tasks if t["id"] == "audio_convert")
+            assert audio["state"] == "Needs setup"
+            routes = {r["source"]: r for r in audio["routes"]}
+            for source, target, needed, unrelated in (
+                ("flac", "wav", "ffmpeg.muxer.wav", "ffmpeg.encoder.flac"),
+                ("wav", "flac", "ffmpeg.encoder.flac", "ffmpeg.muxer.wav"),
+            ):
+                name = f"interview.{source.upper()}"
+                (tmp_path / name).touch()
+                response = await client.call_tool(
+                    "audio_convert", {"path": name, "target_format": target}
+                )
+                error = response.structuredContent["error"]
+                assert response.isError and error["code"] == "dependency_unavailable"
+                assert needed in error["hint"] and unrelated not in error["hint"]
+                assert error["hint"] == routes[source]["hint"]
+            assert "toolbox_status" in audio["hint"]
+            incomplete = await client.call_tool("audio_convert", {})
+            assert incomplete.structuredContent["error"]["hint"] == audio["hint"]
+            assert not (tmp_path / "exports").exists()
+
+    asyncio.run(inspect())
+
+
 def test_restricted_ffprobe_build_only_hides_routes_it_cannot_inspect(
     settings, monkeypatch, tmp_path
 ):
@@ -256,6 +300,7 @@ def test_restricted_ffprobe_build_only_hides_routes_it_cannot_inspect(
     assert set(runtime.registry.ready) == {"audio_convert"}
     video = next(r for r in runtime.registry.rows if r.task.name == "video_convert")
     assert video.state == "Needs setup"
+    assert all(r["hint"] == video.hint for r in video.public()["routes"])
     assert all(
         r["state"] == "Needs setup" and "ffprobe" in r["hint"]
         for r in video.public()["routes"]

@@ -1,5 +1,6 @@
 {
   "Task library": "タスクライブラリ",
+  "See the setup instructions for each conversion in toolbox_status.": "各変換に必要な設定は toolbox_status で確認できます。",
   "Supported conversions": "対応する形式変換",
   "Convert an image": "画像の形式を変換",
   "Convert a still image between JPEG and PNG.": "JPEG と PNG の間で静止画を変換します。",

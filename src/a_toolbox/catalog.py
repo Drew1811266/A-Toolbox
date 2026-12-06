@@ -112,7 +112,12 @@ def conversion_list(routes):
         source, target = escape(route["source"]), escape(route["target"])
         state = route["state"]
         details = " ".join(
-            copy_text(route[k]) for k in ("constraints", "losses", "hint") if route[k]
+            copy_text(route[k]) for k in ("constraints", "losses") if route[k]
+        )
+        hint = (
+            f'<p class="route-hint">{copy_text(route["hint"])}</p>'
+            if route["hint"]
+            else ""
         )
         items.append(
             f'<li data-route-source="{source}" data-route-target="{target}" '
@@ -121,7 +126,7 @@ def conversion_list(routes):
             f'data-state="{escape(state)}" data-status-class="{STATES[state]}">'
             f"<div><b>{source.upper()} → {target.upper()}</b> "
             f'<span class="status status-{STATES[state]}">{copy_text(state)}</span></div>'
-            f"<p>{details}</p></li>"
+            f"<p>{details}</p>{hint}</li>"
         )
     return f'<h3 data-i18n>Supported conversions</h3><ul class="conversion-list">{"".join(items)}</ul>'
 
@@ -136,8 +141,10 @@ def task_html(entry, index, kinds, inputs, outputs, routes):
     )
     hint = ""
     described_by = f"description-{index} route-{index} state-{index}"
-    if entry.hint:
-        hint = f'<span class="remedy" id="hint-{index}">{copy_text(entry.hint)}</span>'
+    if entry.hint or routes:
+        selected_hint = '<span class="selected-hint" hidden></span>' if routes else ""
+        hidden = "" if entry.hint else " hidden"
+        hint = f'<span class="remedy" id="hint-{index}"{hidden}>{copy_text(entry.hint)}{selected_hint}</span>'
         described_by += f" hint-{index}"
     kind = kinds[0] if len(kinds) == 1 else "mixed"
     badge, badge_class = entry.state, STATES.get(entry.state, "unavailable")
@@ -158,7 +165,7 @@ def task_html(entry, index, kinds, inputs, outputs, routes):
         <span class="route" id="route-{index}">
           <span class="from"><span class="format-label" data-i18n>Input</span> {copy_text(task.input_label)}</span>
           <span class="to"><span class="route-arrow" aria-hidden="true">↳</span><span class="format-label" data-i18n>Output</span> {copy_text(task.output_label)}</span>
-          {'<span class="selected-conversions" hidden></span>' if routes else ""}
+{'<span class="selected-conversions" hidden></span>' if routes else ""}
         </span>
         <span class="status status-{badge_class}" id="state-{index}">
           <span class="status-dot" aria-hidden="true"></span>{copy_text(badge)}</span>
@@ -167,7 +174,7 @@ def task_html(entry, index, kinds, inputs, outputs, routes):
       <div class="task-details">
         <dl class="identity"><div><dt data-i18n>Agent tool</dt><dd><code>{escape(task.name)}</code></dd></div>
           <div><dt data-i18n>Plug-in</dt><dd><code>{escape(entry.provider.id)}</code></dd></div></dl>
-        {conversion_list(routes)}
+{conversion_list(routes)}
         <h3 data-i18n>Parameters</h3><dl class="parameters">{parameters}</dl>
       </div>
     </details>"""
