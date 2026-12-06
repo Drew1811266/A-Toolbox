@@ -13,6 +13,8 @@ A-Toolbox lets an AI agent transform files in one local workspace. The agent cal
 | `media_generate_subtitles(path, language="en")` | English speech in PCM WAV, MP3, or H.264 MP4 with AAC or MP3 audio | An editable UTF-8 SRT with cues on the source playback timeline. Uses the first compatible audio track and accepts up to three minutes of decoded audio. |
 | `document_to_pdf(path)` | Self-contained DOCX or ODT | A PDF rendered by local LibreOffice Writer, with a verified page count. Pagination depends on installed fonts. |
 
+General format conversion is in planning. The first milestone covers JPEG ↔ PNG, WAV ↔ FLAC, MP4 ↔ MOV and DOCX ↔ ODT. The roadmap also identifies which additional formats need distinct codec, transparency, or document-fidelity checks. [Engine comparison and local results](docs/evaluation/format-conversion.md) · [Integration plan](docs/superpowers/plans/2026-12-06-format-conversion.md)
+
 ## Open the task catalog
 
 From the project root, with Python 3.11 or later and uv installed, run
@@ -30,9 +32,9 @@ Pillow supplies image resizing. Trimming, frame extraction, cut detection and su
 
 ### Choose the display language
 
-Open **Settings → Language** beside the globe in the Task library. Choose **English** (the default), **简体中文**, **Español**, or **Français**. All four languages work offline. The choice applies immediately and is remembered for this library in the same browser when it allows local storage.
+Open **Settings → Language** beside the globe in the Task library. Choose **English** (the default), **简体中文**, **Español**, **Français**, **日本語**, or **한국어**. All six languages work offline. The choice applies immediately and is remembered for this library in the same browser when it allows local storage.
 
-You can search in any of the four languages. For example, `字幕`, `subtítulos`, and `sous-titres` all find the English subtitle generator. Commands, tool names, and parameter values can be copied exactly as shown. A plug-in with no translation displays its original text. [Contribute a translation](docs/translations.md)
+You can search in any supported language, regardless of which one is displayed. For example, `字幕`, `자막`, `subtítulos`, and `sous-titres` all find the English subtitle generator. Commands, tool names, and parameter values can be copied exactly as shown. A plug-in with no translation displays its original text. [Contribute a translation](docs/translations.md)
 
 ## Use the tools from Codex
 

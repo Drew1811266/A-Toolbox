@@ -10,7 +10,9 @@
   const heading = document.getElementById("group-title");
   const empty = document.getElementById("no-match");
   const buttons = Array.from(document.querySelectorAll("button[data-kind]"));
-  const fold = text => text.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[‘’]/g, "'").toLowerCase().trim();
+  // Fold Latin accents for search while keeping voiced kana and composing Hangul.
+  const fold = text => text.normalize("NFKD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1")
+    .normalize("NFC").replace(/[‘’]/g, "'").toLowerCase().trim();
 
   const settings = document.getElementById("settings");
   const language = document.getElementById("language");

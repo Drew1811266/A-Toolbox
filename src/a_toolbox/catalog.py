@@ -11,7 +11,14 @@ from string import Template
 
 from .messages import Message
 
-LANGUAGES = {"en": "English", "zh-Hans": "简体中文", "es": "Español", "fr": "Français"}
+LANGUAGES = {
+    "en": "English",
+    "zh-Hans": "简体中文",
+    "es": "Español",
+    "fr": "Français",
+    "ja": "日本語",
+    "ko": "한국어",
+}
 
 INPUT_LABELS = {
     "image": "Images",

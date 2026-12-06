@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
 from types import SimpleNamespace
@@ -103,7 +104,7 @@ def test_local_browser_filters_and_disclosures(check_browser):
     task = Task(
         "notes.png",
         "Export project notes",
-        "Save project notes.",
+        "Save project notes. ガイド",
         "Project file",
         "JSON",
         {"myproject": ["json", "application/json"]},
@@ -144,10 +145,10 @@ def test_offline_language_preference_on_reopen_and_when_storage_is_blocked(
 
     check_browser(
         page,
-        switch("en", "fr"),
+        switch("en", "ja"),
         "Object.defineProperty(navigator, 'language', {value: 'fr'});",
     )
-    check_browser(page, switch("fr", "es"))
+    check_browser(page, switch("ja", "ko"))
     check_browser(
         page,
         switch("en", "zh-Hans")
@@ -157,9 +158,39 @@ def test_offline_language_preference_on_reopen_and_when_storage_is_blocked(
         """,
         "Object.defineProperty(window, 'localStorage', {get() { throw new DOMException('Blocked', 'SecurityError'); }});",
     )
-    check_browser(page, switch("es", "en"))
+    check_browser(page, switch("ko", "en"))
     check_browser(
         page,
         switch("en", "fr"),
         "Storage.prototype.getItem = () => 'unsupported-locale';",
     )
+
+
+def test_japanese_and_korean_filters_fit_on_a_narrow_screen(check_browser):
+    rows = [Row(p, t, "Ready", "") for p in builtins() for t in p.tasks]
+    page = render(SimpleNamespace(rows=rows, issues=[]))
+    checks = """
+    try {
+      const language = document.getElementById("language");
+      const canvas = document.createElement("canvas").getContext("2d");
+      for (const code of ["ja", "ko"]) {
+        language.value = code;
+        language.dispatchEvent(new Event("change"));
+        if (innerWidth !== 320 || document.documentElement.scrollWidth > innerWidth)
+          throw new Error(code + " library exceeds the mobile viewport");
+        for (const id of ["file-type", "availability"]) {
+          const control = document.getElementById(id);
+          const style = getComputedStyle(control);
+          canvas.font = style.font;
+          const space = control.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+          if (canvas.measureText(control.selectedOptions[0].text).width > space + 2)
+            throw new Error(code + " filter label clipped: " + id);
+        }
+      }
+      parent.document.documentElement.dataset.check = "passed";
+    } catch (error) { parent.document.documentElement.dataset.check = error.message; }
+    """
+    page = page.replace("</body>", f"<script>{checks}</script></body>")
+    # A frame gives headless desktop browsers a real 320 CSS pixel viewport.
+    frame = f'<iframe width="320" height="820" srcdoc="{escape(page)}"></iframe>'
+    check_browser(f"<html><head></head><body>{frame}</body></html>", "")

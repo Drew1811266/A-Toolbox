@@ -60,13 +60,15 @@
     const language = byId("language");
     check(language && language.closest("#settings"), "Language control in Settings");
     check(document.documentElement.lang === "en" && language.value === "en", "English first launch");
-    check(Array.from(language.options, o => o.text).join("|") === "English|简体中文|Español|Français", "Language names");
+    check(Array.from(language.options, o => o.text).join("|") === "English|简体中文|Español|Français|日本語|한국어", "Language names");
     byId("settings").querySelector("summary").click();
     change("availability", "Needs setup");
     change("file-type", "video");
     for (const [locale, title, query, status] of [
       ["zh-Hans", "任务库", "字幕", "需要设置"],
       ["es", "Biblioteca de tareas", "subtítulos", "Requiere configuración"],
+      ["ja", "タスクライブラリ", "字幕", "要設定"],
+      ["ko", "작업 라이브러리", "자막", "설정 필요"],
       ["fr", "Bibliothèque de tâches", "sous-titres", "Configuration requise"],
     ]) {
       change("task-search", "MP4");
@@ -75,8 +77,8 @@
       check(byId("task-search").value === "MP4" && byId("file-type").value === "video" && byId("availability").value === "Needs setup", "Filters survived switch");
       check(subtitle.open && subtitle.querySelector(".status").textContent.trim() === status, "Open details and translated availability");
       const hint = subtitle.querySelector(".remedy").innerText;
-      const install = {"zh-Hans": "安装", es: "Instala ", fr: "Installez "};
-      check(hint.startsWith(install[locale]) && hint.includes("engines.whisper-cli"), "Localized setup for " + locale);
+      const install = {"zh-Hans": "安装", es: "Instala ", fr: "Installez ", ja: "インストール", ko: "설치"};
+      check(hint.includes(install[locale]) && hint.includes("engines.whisper-cli"), "Localized setup for " + locale);
       check(!subtitle.querySelector(".parameters").innerText.includes("Spoken language."), "Parameter help translated");
       change("task-search", query);
       expect("media_generate_subtitles");
@@ -84,6 +86,12 @@
       expect("media_generate_subtitles");
     }
     byId("reset").click();
+    change("task-search", "カイト");
+    expect();
+    change("task-search", "ガイド".normalize("NFD"));
+    expect("notes.png");
+    change("task-search", "자막".normalize("NFD"));
+    expect("media_generate_subtitles");
     change("task-search", "media_generate_subtitles");
     expect("media_generate_subtitles");
     change("task-search", "image d'une video");

@@ -18,7 +18,13 @@
 html:lang(zh-Hans), option:lang(zh-Hans) {
   font-family: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
 }
-html:lang(zh-Hans) h1, html:lang(zh-Hans) .task-label strong { letter-spacing: 0; }
+html:lang(ja), option:lang(ja) {
+  font-family: "Yu Gothic UI", "Hiragino Sans", Meiryo, "Noto Sans CJK JP", system-ui, sans-serif;
+}
+html:lang(ko), option:lang(ko) {
+  font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", system-ui, sans-serif;
+}
+html:is(:lang(zh-Hans), :lang(ja), :lang(ko)) :is(h1, .task-label strong) { letter-spacing: 0; }
 body { margin: 0; }
 button, input, select { font: inherit; color: inherit; }
 button, select, summary { cursor: pointer; }

@@ -2,9 +2,9 @@
 
 ## Task library display languages
 
-On 6 December 2026, the packaged Task library displayed English, Simplified Chinese, Spanish and French offline. A fresh browser profile opened in English with French browser preferences. Reopening the same file restored the selected language. With local storage blocked, the page still switched languages. Searching for `字幕`, `subtitulos` or `sous-titres` found the same English subtitle tool and retained its literal `language` argument. [Browser regression tests](../../tests/test_catalog_browser.py)
+On 6 December 2026, the Task library displayed English, Simplified Chinese, Spanish, French, Japanese and Korean offline. A fresh browser profile opened in English with French browser preferences. Reopening the file restored Japanese and Korean selections. With local storage blocked, the page still switched languages. Searching for `字幕`, `자막`, `subtitulos` or `sous-titres` found the same English subtitle tool and retained its literal `language` argument. Search distinguished voiced Japanese kana and accepted decomposed Hangul. [Browser regression tests](../../tests/test_catalog_browser.py)
 
-Chrome 158 on Windows displayed all four languages at 320, 390, 600, 768, 1024 and 1440 CSS pixels. Checks covered keyboard selection, focus, accessible control names, unclipped filter text, translated setup instructions and the English fallback with scripts disabled. The page made zero remote requests and produced zero console errors or warnings. An offline wheel installation also displayed the independently installed text-counting example in Chinese. [Standalone example](../design/supported-tasks.html) · [Translation guide](../translations.md)
+Chrome 158 on Windows displayed all six languages at 320, 390, 600, 768, 1024 and 1440 CSS pixels. Checks covered keyboard selection, focus, accessible control names, unclipped filter text, translated setup instructions and the English fallback with scripts disabled. The page made zero remote requests and produced zero console errors or warnings. The source distribution and wheel contained all 131 translations in each new pack. An offline wheel installation also displayed the independently installed text-counting example in Chinese, Japanese and Korean. [Standalone example](../design/supported-tasks.html) · [Translation guide](../translations.md)
 
 ## Offline Task library
 
