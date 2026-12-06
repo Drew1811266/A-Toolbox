@@ -81,7 +81,9 @@ def check_package(source, max_expanded, *, editable=False):
                         raise ToolError(
                             "invalid_file", "Encrypted documents cannot be exported."
                         )
-                    if node.get("{http://www.w3.org/XML/1998/namespace}base"):
+                    if node.get(
+                        "{http://www.w3.org/XML/1998/namespace}base", ""
+                    ) not in {"", ".", "./"}:
                         raise external_content()
                     if node.get("TargetMode", "").lower() == "external":
                         raise external_content()

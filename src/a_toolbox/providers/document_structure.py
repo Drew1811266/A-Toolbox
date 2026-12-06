@@ -106,8 +106,8 @@ def relationship_path(source_folder, target):
 
 
 def style_breaks(parts, docx):
-    """Record only paragraph styles; resolve inherited properties on the styles actually used."""
-    styles = {}
+    """Record break properties by style family, including named and automatic styles."""
+    styles = {"paragraph": {}, "table": {}}
     default = ""
     for name in ("word/styles.xml",) if docx else ("styles.xml", "content.xml"):
         root = parts.get(name)
@@ -122,25 +122,26 @@ def style_breaks(parts, docx):
                     default = key
                 parent = node.find(W + "basedOn")
                 before = node.find(f"{W}pPr/{W}pageBreakBefore")
-                styles[key] = (
+                styles["paragraph"][key] = (
                     parent.get(W + "val") if parent is not None else None,
                     word_switch(before),
                     None,
                 )
         else:
             for node in root.iter():
+                family = node.get(STYLE + "family")
                 if (
                     node.tag not in {STYLE + "style", STYLE + "default-style"}
-                    or node.get(STYLE + "family") != "paragraph"
+                    or family not in styles
                 ):
                     continue
                 key = node.get(STYLE + "name", "")
-                props = node.find(STYLE + "paragraph-properties")
+                props = node.find(STYLE + family + "-properties")
                 values = {} if props is None else props.attrib
                 before, after = (
                     values.get(FO + "break-" + side) for side in ("before", "after")
                 )
-                styles[key] = (
+                styles[family][key] = (
                     node.get(STYLE + "parent-style-name", "" if key else None),
                     before == "page" if before is not None else None,
                     after == "page" if after is not None else None,
@@ -162,7 +163,7 @@ class Body:
         self.pictures = {}
         self.relationships = {}
         self.styles, self.default_style = style_breaks(parts, self.docx)
-        self.resolved_styles = {}
+        self.resolved_styles = {"paragraph": {}, "table": {}}
         root = parts[CONTENT[fmt]]
         bodies = root.findall(W + "body" if self.docx else OFFICE + "body")
         if root.tag != ROOT_TAG[fmt] or len(bodies) != 1:
@@ -214,25 +215,25 @@ class Body:
                     "The manifest does not declare an editable ODT document.",
                 )
 
-    def breaks(self, key):
+    def breaks(self, key, family="paragraph"):
+        styles = self.styles[family]
+        resolved = self.resolved_styles[family]
         trail = []
         seen = set()
-        while key in self.styles and key not in self.resolved_styles:
+        while key in styles and key not in resolved:
             if key in seen:
-                raise ToolError(
-                    "invalid_file", "The document contains a cyclic paragraph style."
-                )
+                raise ToolError("invalid_file", "The document contains a cyclic style.")
             seen.add(key)
-            parent, before, after = self.styles[key]
+            parent, before, after = styles[key]
             trail.append((key, before, after))
             key = parent
-        before, after = self.resolved_styles.get(key, (False, False))
+        before, after = resolved.get(key, (False, False))
         for name, local_before, local_after in reversed(trail):
             if local_before is not None:
                 before = local_before
             if local_after is not None:
                 after = local_after
-            self.resolved_styles[name] = before, after
+            resolved[name] = before, after
         return before, after
 
     def picture(self, path):
@@ -404,6 +405,10 @@ class Body:
             if tag in {W + "p", TEXT + "p", TEXT + "h"}:
                 yield from self.paragraph(item)
             elif tag in TABLE_TAGS:
+                if tag == TABLE + "table" and any(
+                    self.breaks(item.get(TABLE + "style-name", ""), "table")
+                ):
+                    raise unsupported("page breaks applied to tables")
                 if (
                     any(
                         item.get(TABLE + attr, "1") != "1"

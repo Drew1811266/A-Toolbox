@@ -420,3 +420,96 @@ def test_package_must_declare_a_single_unambiguous_document_body(
     with pytest.raises(ToolError) as failure:
         check_package(candidate, 1 << 24, editable=True)
     assert failure.value.code == "invalid_file"
+
+
+@pytest.mark.parametrize("side", ["before", "after"])
+@pytest.mark.parametrize("applied", ["named", "inherited", "unused", "overridden"])
+def test_only_effective_table_page_breaks_are_refused(tmp_path, side, applied):
+    from a_toolbox.providers.documents import check_package
+
+    native = Path(__file__).parent / "fixtures/assets/brief.odt"
+    candidate = tmp_path / "grid.odt"
+    named = f'<style:style style:family="table" style:name="Paged"><style:table-properties fo:break-{side}="page"/></style:style>'
+    override = (
+        f'<style:table-properties fo:break-{side}="auto"/>'
+        if applied == "overridden"
+        else ""
+    )
+    child = f'<style:style style:family="table" style:name="Child" style:parent-style-name="Paged">{override}</style:style>'
+    style = "Paged" if applied == "named" else "Child"
+    attr = f' table:style-name="{style}"' if applied != "unused" else ""
+    copy_package(
+        native,
+        candidate,
+        {
+            "styles.xml": [
+                (b"</office:styles>", (named + "</office:styles>").encode())
+            ],
+            "content.xml": [
+                (
+                    b"</office:automatic-styles>",
+                    (child + "</office:automatic-styles>").encode(),
+                ),
+                (
+                    b'<table:table table:name="Assets"',
+                    f'<table:table table:name="Assets"{attr}'.encode(),
+                ),
+            ],
+        },
+    )
+    if applied in {"unused", "overridden"}:
+        assert (
+            check_package(candidate, 1 << 24, editable=True)[1]["page_break_count"] == 1
+        )
+    else:
+        with pytest.raises(ToolError) as failure:
+            check_package(candidate, 1 << 24, editable=True)
+        assert failure.value.code == "unsupported_format"
+
+
+@pytest.mark.parametrize("base", [".", "./", "file:///other/", "Pictures/"])
+def test_writer_accepts_only_neutral_xml_base(tmp_path, base):
+    from a_toolbox.providers.documents import check_package
+
+    source = Path(__file__).parent / "fixtures/assets/brief.odt"
+    candidate = tmp_path / "relative.odt"
+    copy_package(
+        source,
+        candidate,
+        {
+            "content.xml": [
+                (
+                    b"<office:document-content ",
+                    f'<office:document-content xml:base="{base}" '.encode(),
+                )
+            ]
+        },
+    )
+    for editable in (False, True):
+        if base in {".", "./"}:
+            check_package(candidate, 1 << 24, editable=editable)
+        else:
+            with pytest.raises(ToolError) as failure:
+                check_package(candidate, 1 << 24, editable=editable)
+            assert failure.value.code == "external_content"
+
+
+def test_legacy_pdf_keeps_packaged_picture_with_relative_xml_base(service):
+    root = service.workspace.root
+    candidate = root / "relative.odt"
+    copy_package(
+        root / "brief.odt",
+        candidate,
+        {
+            "content.xml": [
+                (
+                    b"<office:document-content ",
+                    b'<office:document-content xml:base="./" ',
+                )
+            ]
+        },
+    )
+    result = invoke(service, "document_to_pdf", path=candidate.name)
+    pages = PdfReader(root / result["output"]["path"]).pages
+    assert len(pages) == result["properties"]["page_count"] == 2
+    assert len(pages[0].images) == 1 and "Second page marker" in pages[1].extract_text()
