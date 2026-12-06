@@ -3,7 +3,7 @@ from PIL import Image, ImageOps, __version__
 from a_toolbox.contracts import Product, ToolError
 
 
-def read_still(source, max_pixels):
+def read_still(source, max_pixels, *, conversion=False):
     expected = "PNG" if source.suffix == ".png" else "JPEG"
     try:
         with Image.open(source, formats=[expected]) as original:
@@ -13,6 +13,10 @@ def read_still(source, max_pixels):
                 )
             if getattr(original, "n_frames", 1) != 1:
                 raise ToolError("unsupported_format", "Supply a still JPEG or PNG.")
+            if conversion:
+                from .image_conversion import check_source
+
+                check_source(original, source)
             return ImageOps.exif_transpose(original)
     except Image.DecompressionBombError as exc:
         raise ToolError("size_limit", "Image exceeds the safe pixel limit.") from exc
@@ -24,7 +28,12 @@ def read_still(source, max_pixels):
 
 def run(operation, source, output, arguments, context):
     expected = "PNG" if source.suffix == ".png" else "JPEG"
-    with read_still(source, context.max_pixels) as normalized:
+    conversion = operation == "image_convert"
+    with read_still(source, context.max_pixels, conversion=conversion) as normalized:
+        if conversion:
+            from .image_conversion import convert
+
+            return convert(normalized, expected.lower(), output, arguments, context)
         if operation == "image_remove_background":
             from .matting import remove
 

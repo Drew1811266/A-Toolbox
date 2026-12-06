@@ -18,7 +18,7 @@ from .capabilities import Capabilities
 from .config import ENGINE_NAME, Settings
 from .contracts import ToolError
 from .messages import Message
-from .routes import EXTENSION, Route, Task, conversion_task  # noqa: F401 - public registry factory
+from .routes import EXTENSION, Route, Task, conversion_task
 
 MATTING_EXTRA_HINT = "Install the matting extra for Pillow, NumPy and ONNX Runtime."
 NARRATION_EXTRA_HINT = (
@@ -272,7 +272,11 @@ def builtins():
         dict.fromkeys(("docx", "odt"), ("pdf", "application/pdf")),
     )
     return [
-        Provider("image", "a_toolbox.providers.image:run", [image, cutout]),
+        Provider(
+            "image",
+            "a_toolbox.providers.image:run",
+            [image, cutout, conversion_task("image_convert")],
+        ),
         Provider(
             "media",
             "a_toolbox.providers.media:run",
