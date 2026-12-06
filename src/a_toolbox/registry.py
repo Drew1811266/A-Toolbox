@@ -280,7 +280,15 @@ def builtins():
         Provider(
             "media",
             "a_toolbox.providers.media:run",
-            [audio, video, cuts, subtitles, narration, conversion_task("audio_convert")],
+            [
+                audio,
+                video,
+                cuts,
+                subtitles,
+                narration,
+                conversion_task("audio_convert"),
+                conversion_task("video_convert"),
+            ],
         ),
         Provider("documents", "a_toolbox.providers.documents:run", [doc]),
     ]

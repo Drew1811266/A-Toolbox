@@ -232,6 +232,10 @@ def video_frame(exe, source, out, args, ctx, options, streams):
 
 
 def run(operation, source, output, arguments, context):
+    if operation == "video_convert":
+        from .video_conversion import convert
+
+        return convert(source, output, arguments, context)
     if operation == "audio_convert":
         from .audio_conversion import convert
 
