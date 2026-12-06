@@ -2,6 +2,7 @@ import asyncio
 import json
 import sys
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 from conftest import ROOT
@@ -64,10 +65,8 @@ def test_extension_metadata_and_schema_failures(settings, tmp_path, monkeypatch)
         'enabled=["text_stats"]\n[engines]\ntext_engine=' + json.dumps(sys.executable)
     )
     provisioned = Registry(Settings.load(tmp_path, cfg))
-    assert (
-        "text_count" in provisioned.ready
-        and provisioned.engines["text_engine"] == sys.executable
-    )
+    assert "text_count" in provisioned.ready
+    assert Path(provisioned.engines["text_engine"]).samefile(sys.executable)
     descriptor["handler"] = "a_toolbox_text_stats:absent_function"
     valid.write_text(json.dumps(descriptor))
     broken_handler = Registry(Settings.load(tmp_path, cfg))
