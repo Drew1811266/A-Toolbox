@@ -30,6 +30,9 @@ def test_catalog_matches_registry(settings):
         rows = Rows()
         rows.feed(html)
         assert set(rows.items) == {
+            task.name for provider in builtins() for task in provider.tasks
+        }
+        assert {
             "image_resize",
             "image_remove_background",
             "audio_trim",
@@ -38,7 +41,7 @@ def test_catalog_matches_registry(settings):
             "media_generate_subtitles",
             "text_to_speech",
             "document_to_pdf",
-        }
+        } <= set(rows.items)
         assert {name for name, state in rows.items.items() if state == "Ready"} == set(
             registry.ready
         )

@@ -1,6 +1,6 @@
 from dataclasses import replace
 
-from a_toolbox.registry import Registry
+from a_toolbox.registry import Registry, builtins
 
 
 def test_missing_pillow_metadata_preserves_status(settings, monkeypatch):
@@ -11,7 +11,10 @@ def test_missing_pillow_metadata_preserves_status(settings, monkeypatch):
 
     monkeypatch.setattr("a_toolbox.registry.metadata.version", missing)
     registry = Registry(replace(settings, enabled=frozenset({"image"})))
-    assert not registry.ready and len(registry.status()["tasks"]) == 8
+    assert not registry.ready
+    assert {t["id"] for t in registry.status()["tasks"]} == {
+        task.name for provider in builtins() for task in provider.tasks
+    }
     assert "Pillow" in next(
         row.hint for row in registry.rows if row.task.name == "image_resize"
     )
@@ -50,4 +53,6 @@ def test_unrelated_binary_cannot_break_other_providers(settings, registry, monke
         "audio_trim",
         "video_detect_cuts",
         "media_generate_subtitles",
+        "audio_convert",
+        "video_convert",
     }.isdisjoint(broken.ready)

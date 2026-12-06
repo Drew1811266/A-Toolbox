@@ -13,10 +13,15 @@
 
   try {
     const video = ["media_generate_subtitles", "video_detect_cuts", "video_frame"];
+    const image = ["image_remove_background", "image_resize"];
+    for (const [names, conversion] of [[video, "video_convert"], [image, "image_convert"]]) {
+      if (document.querySelector(`[data-operation="${conversion}"]`)) names.push(conversion);
+    }
+    const taskCount = document.querySelectorAll(".task").length;
     for (const term of ["Mp4", ".mp4", "clips/rough cut.MP4"]) {
       change("task-search", term);
       expect(...video);
-      check(byId("result-count").textContent === "3 tasks", "Result count");
+      check(byId("result-count").textContent === `${video.length} tasks`, "Result count");
     }
     change("availability", "Needs setup");
     expect("media_generate_subtitles");
@@ -36,7 +41,7 @@
       "Mobile filter updates desktop filter");
 
     byId("reset").click();
-    check(byId("result-count").textContent === "9 tasks" && byId("reset").hidden, "Clear filters");
+    check(byId("result-count").textContent === `${taskCount} tasks` && byId("reset").hidden, "Clear filters");
     check(document.activeElement === byId("task-search"), "Keyboard focus after reset");
     change("file-type", "other");
     expect("notes.png");
@@ -47,7 +52,7 @@
     change("task-search", "png");
     check(visible().split(" ").includes("video_frame"), "Find a produced format");
     change("task-search", "sample.png");
-    expect("image_remove_background", "image_resize");
+    expect(...image);
     change("task-search", "captions.srt");
     expect();
     change("task-search", "notes.png");
