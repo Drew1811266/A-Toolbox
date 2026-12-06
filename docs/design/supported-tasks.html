@@ -3,118 +3,555 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Supported tasks · A-Toolbox design preview</title>
-  <style>
-    :root {
-      color-scheme: light;
-      font-family: "Segoe UI", system-ui, sans-serif;
-      color: #202a26;
-      background: #f7f8f5;
-      line-height: 1.5;
-    }
-    * { box-sizing: border-box; }
-    body { margin: 0; }
-    main { max-width: 74rem; margin: 0 auto; padding: 3.5rem 3rem; }
-    .brand {
-      margin: 0 0 2.75rem;
-      padding-inline-start: .65rem;
-      border-inline-start: .25rem solid #357454;
-      font-size: 1rem;
-      font-weight: 700;
-      line-height: 1.15;
-    }
-    h1 {
-      margin: 0;
-      font-size: clamp(2rem, 4vw, 3rem);
-      line-height: 1.1;
-      letter-spacing: -.04em;
-    }
-    .note { margin: .75rem 0 1.75rem; color: #505e56; }
-    .catalog {
-      background: #fff;
-      border: 1px solid #ccd4cc;
-      border-radius: .75rem;
-      overflow: hidden;
-    }
-    table { width: 100%; border-collapse: collapse; text-align: left; }
-    th, td { padding: 1.1rem 1.25rem; vertical-align: top; }
-    thead { background: #eaf0e9; }
-    thead th { padding-block: .7rem; color: #405447; font-size: .85rem; font-weight: 600; }
-    tbody tr { border-top: 1px solid #dce1db; }
-    tbody th { width: 35%; font-size: 1.05rem; font-weight: 650; }
-    tbody td { font-size: .95rem; }
-    .detail, .hint { display: block; margin-top: .2rem; color: #526057; font-size: .875rem; font-weight: 400; }
-    .status { display: inline-flex; align-items: center; gap: .45rem; color: #265c40; font-weight: 650; }
-    .status::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; }
-    .setup { color: #805213; }
-    .mobile-label { display: none; }
+  <meta name="color-scheme" content="light">
+  <title>Task library · A-Toolbox</title>
+  <style>:root {
+  color-scheme: light;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  color: #202e2a;
+  background: #f7f8f5;
+  --ink: #202e2a;
+  --muted: #52625b;
+  --line: #d6dfd7;
+  --paper: #fff;
+  --forest: #183a31;
+  --accent: #226147;
+  --focus: #12714d;
+  --columns: 2.5rem minmax(0, 1.16fr) minmax(0, 1fr) 6.5rem .75rem;
+  --column-gap: 1rem;
+  line-height: 1.45;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, input, select { font: inherit; color: inherit; }
+button, select, summary { cursor: pointer; }
+[hidden] { display: none !important; }
+.sr-only, .format-label {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.skip-link {
+  position: fixed; top: .5rem; left: .5rem; z-index: 2; padding: .6rem 1rem;
+  background: white; color: var(--forest); transform: translateY(-160%);
+}
+.skip-link:focus { transform: none; }
+.shell { display: grid; grid-template-columns: clamp(13.5rem, 18vw, 16rem) minmax(0, 1fr); min-height: 100vh; }
 
-    @media (max-width: 45rem) {
-      main { padding: 2rem 1rem; }
-      .brand { margin-bottom: 1.75rem; }
-      table, tbody, tr { display: block; }
-      thead {
-        position: absolute;
-        width: 1px; height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-      }
-      tbody tr { padding: 1rem; }
-      tbody tr:first-child { border-top: 0; }
-      tbody th { display: block; width: auto; padding: 0 0 .65rem; }
-      tbody td {
-        display: grid;
-        grid-template-columns: 6rem minmax(0, 1fr);
-        gap: .5rem;
-        padding: .12rem 0;
-      }
-      .mobile-label { display: inline; color: #526057; font-size: .875rem; }
-    }
-  </style>
+/* Input navigation */
+.sidebar {
+  display: flex; flex-direction: column; gap: 2.75rem; height: 100vh; height: 100dvh;
+  position: sticky; top: 0; overflow-y: auto; padding: 2rem 1.15rem 1.5rem;
+  background: var(--forest); color: #f5faf6;
+}
+.brand { display: flex; align-items: center; gap: .65rem; padding: 0 .5rem; font-size: 1.32rem; font-weight: 700; letter-spacing: -.055em; }
+.brand-mark {
+  display: grid; place-items: center; width: 2.15rem; height: 2.15rem;
+  color: #204c38; background: #c7e4ae; border-radius: .65rem;
+}
+.brand-mark i { position: relative; width: 1.2rem; height: .84rem; margin-top: .17rem; border: 2px solid currentColor; border-radius: 3px; }
+.brand-mark i::before { content: ""; position: absolute; left: 24%; right: 24%; top: -.34rem; height: .29rem; border: 2px solid currentColor; border-bottom: 0; border-radius: 3px 3px 0 0; }
+.brand-mark i::after { content: ""; position: absolute; inset: 35% -1px auto; border-top: 2px solid currentColor; }
+.type-nav h2, .column-head, .task-details h3, .identity dt {
+  font-size: .7rem; font-weight: 700; letter-spacing: .085em; text-transform: uppercase;
+}
+.type-nav h2 { margin: 0 .75rem .8rem; color: #b6ccc0; }
+.nav-items { display: grid; gap: .24rem; }
+.nav-items button {
+  display: flex; align-items: center; gap: .8rem; width: 100%; min-height: 2.75rem;
+  padding: .55rem .7rem; border: 1px solid transparent; border-radius: .45rem;
+  background: transparent; color: #e0eae2; font-size: .91rem; text-align: left;
+}
+.nav-items button:hover { background: #294d3f; }
+.nav-items button[aria-pressed="true"] { background: #d8eacb; color: #173c2d; font-weight: 650; }
+.nav-items button:focus-visible { outline-color: #d8efaa; outline-offset: 1px; }
+.nav-count {
+  margin-left: auto; min-width: 1.45rem; padding: .05rem .3rem; text-align: center;
+  border-radius: .3rem; background: #2b4a3e; color: #d1dfd4; font-size: .77rem; font-variant-numeric: tabular-nums;
+}
+[aria-pressed="true"] .nav-count { background: #bdd7ad; color: #214633; }
+.snapshot {
+  display: flex; align-items: flex-start; gap: .65rem; margin: auto .35rem 0; padding: 1.1rem .2rem 0;
+  border-top: 1px solid #416051; color: #d0ded4; font-size: .78rem;
+}
+.snapshot time { display: block; margin-top: .2rem; color: #bfd0c4; font-size: .72rem; font-variant-numeric: tabular-nums; }
+.clock { position: relative; width: .9rem; height: .9rem; margin-top: .15rem; flex: none; border: 1.5px solid currentColor; border-radius: 50%; }
+.clock::after { content: ""; position: absolute; left: 42%; top: 20%; height: 35%; width: 25%; border-left: 1.5px solid; border-bottom: 1.5px solid; }
+
+/* Content and filters */
+main { width: 100%; max-width: 87rem; margin-inline: auto; min-width: 0; padding: clamp(2rem, 3.5vw, 3.5rem) clamp(1.5rem, 4vw, 4.25rem) 3.5rem; }
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: 1.55rem; border-bottom: 1px solid var(--line); }
+h1 { margin: 0; font-size: clamp(2.25rem, 3.8vw, 3.4rem); line-height: 1.04; font-weight: 650; letter-spacing: -.06em; }
+.readiness { display: inline-flex; align-items: center; gap: .5rem; flex: none; margin: 0; color: var(--muted); font-size: .85rem; font-weight: 600; }
+.readiness > span { width: .56rem; height: .56rem; border-radius: 50%; background: #926118; box-shadow: 0 0 0 .22rem #f0e8d7; }
+.all-ready > span { background: #36805a; box-shadow: 0 0 0 .22rem #dcebdc; }
+.toolbar { display: flex; align-items: stretch; gap: .7rem; margin-top: 1.65rem; }
+.search-field, .select-field {
+  display: flex; align-items: center; position: relative; min-width: 0;
+  border: 1px solid #bdcbbf; border-radius: .5rem; background: white;
+}
+.search-field { flex: 1; gap: .7rem; padding-inline: .9rem; cursor: text; }
+.search-field:focus-within, .select-field:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+.search-field input, .select-field select { min-width: 0; width: 100%; min-height: 2.83rem; background: transparent; border: 0; outline: 0; font-size: .91rem; }
+.search-field input { padding: .55rem 0; }
+.search-field input::placeholder { color: #637168; opacity: 1; }
+.magnifier { position: relative; width: .92rem; height: .92rem; border: 1.7px solid #54675b; border-radius: 50%; flex: none; }
+.magnifier::after { content: ""; position: absolute; width: .43rem; height: 1.7px; background: #54675b; right: -.31rem; bottom: -.12rem; transform: rotate(45deg); border-radius: 1px; }
+.select-field { min-width: 10.15rem; }
+.select-field select { appearance: none; padding: .5rem 2rem .5rem .85rem; font-weight: 550; }
+.select-field::after, .chevron { border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; width: .43rem; height: .43rem; display: block; }
+.select-field::after { content: ""; position: absolute; right: .85rem; top: calc(50% - .33rem); transform: rotate(45deg); pointer-events: none; }
+.availability select { padding-left: 2.45rem; }
+.filter-glyph { position: absolute; width: .95rem; height: .65rem; left: .85rem; border-block: 1.5px solid currentColor; color: var(--muted); pointer-events: none; }
+.filter-glyph::before, .filter-glyph::after { content: ""; position: absolute; width: .18rem; height: .35rem; background: currentColor; }
+.filter-glyph::before { left: 23%; top: -.23rem; }
+.filter-glyph::after { right: 22%; bottom: -.23rem; }
+.mobile-type { display: none; }
+.result-head { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; margin: 2.1rem 0 .9rem; min-height: 2rem; }
+.result-head h2 { font-size: 1.37rem; letter-spacing: -.038em; line-height: 1.25; margin: 0; font-weight: 650; }
+#result-count { margin: 0; padding: .1rem .47rem; background: #e8ede6; border-radius: .35rem; color: #4c6053; font-size: .78rem; font-variant-numeric: tabular-nums; }
+.reset { margin-left: auto; padding: .4rem .15rem; color: var(--accent); border: 0; background: none; font-size: .86rem; font-weight: 650; text-decoration: underline; text-underline-offset: .2em; }
+.issues, .fallback { margin: 1rem 0 0; padding: .8rem 1rem; background: #fbf0d8; border-left: .2rem solid #b27b21; color: #61491a; }
+.issues h2 { margin: 0; font-size: 1rem; }
+.issues ul { margin: .4rem 0 0; padding-left: 1.1rem; overflow-wrap: anywhere; }
+
+/* Results */
+.task-list { border: 1px solid var(--line); border-radius: .7rem; background: var(--paper); }
+.column-head, .task > summary {
+  display: grid; align-items: center; grid-template-columns: var(--columns); column-gap: var(--column-gap);
+  padding-inline: 1.15rem;
+}
+.column-head { min-height: 2.4rem; background: #edf1eb; color: #4d6053; border-radius: .65rem .65rem 0 0; }
+.column-head span:first-child { grid-column: span 2; }
+.task { border-top: 1px solid var(--line); min-width: 0; }
+.task > summary { padding-block: .98rem; list-style: none; position: relative; overflow-wrap: anywhere; }
+.task:last-of-type > summary { border-radius: 0 0 .65rem .65rem; }
+.task > summary::-webkit-details-marker { display: none; }
+.task > summary:hover, .task[open] > summary { background: #f1f6ee; }
+.task > summary:focus-visible { outline-offset: -3px; }
+.task-symbol { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: .55rem; }
+.tone-image { color: #356a44; background: #e7f0df; }
+.tone-audio { color: #884e28; background: #f8eadb; }
+.tone-video { color: #3d6082; background: #e5edf6; }
+.tone-document { color: #8b5736; background: #f2e8db; }
+.tone-text { color: #705088; background: #f0e9f4; }
+.tone-mixed, .tone-other { color: #386a68; background: #e1eeeb; }
+.task-label, .route, .from, .to, .description, .task-label strong { display: block; min-width: 0; }
+.task-label strong { font-weight: 650; line-height: 1.3; font-size: 1rem; letter-spacing: -.02em; }
+.description { color: var(--muted); font-size: .84rem; line-height: 1.4; margin-top: .27rem; }
+.route { font-size: .84rem; line-height: 1.42; }
+.to { display: flex; align-items: baseline; gap: .32rem; color: #365c48; margin-top: .13rem; }
+.route-arrow { color: #60786a; flex: none; }
+.status { justify-self: start; display: inline-flex; align-items: center; gap: .38rem; padding: .19rem .5rem; border-radius: 1rem; font-size: .75rem; line-height: 1.4; font-weight: 650; white-space: nowrap; }
+.status-dot { width: .36rem; height: .36rem; border-radius: 50%; background: currentColor; }
+.status-ready { background: #e5f2e6; color: #276443; }
+.status-setup { background: #faefd6; color: #795118; }
+.status-disabled { background: #e9edeb; color: #4e5c55; }
+.status-unavailable { background: #f7e5df; color: #863d2f; }
+.chevron { justify-self: center; color: #5f7065; transform: rotate(-45deg); }
+.task[open] .chevron { transform: rotate(45deg); }
+.remedy { grid-column: 2 / -1; color: #66502e; font-size: .83rem; margin-top: .45rem; }
+.task-details { margin: 0 1.15rem; padding: 1.1rem 0 1.25rem; border-top: 1px dashed #c6d3c7; overflow-wrap: anywhere; }
+.identity { display: flex; flex-wrap: wrap; gap: .75rem 2.5rem; margin: 0; }
+.identity dt, .task-details h3 { color: #506356; margin: 0; }
+.identity dd, .parameters, .parameter dd { margin: 0; }
+code, pre { font-family: Consolas, "Liberation Mono", monospace; font-size: .88em; }
+.identity dd code { display: inline-block; margin-top: .22rem; padding: .17rem .4rem; border-radius: .25rem; background: #ecf1e9; color: #284c37; user-select: all; }
+.task-details h3 { margin-block: 1.2rem .4rem; }
+.parameter { display: grid; grid-template-columns: minmax(8rem, .62fr) minmax(0, 1.6fr); gap: 1rem; padding: .56rem 0; border-top: 1px solid #e4eae2; font-size: .88rem; }
+.parameter dt code { font-size: .95em; }
+.parameter small { display: block; color: var(--muted); font-size: .74rem; }
+.facts { display: flex; flex-wrap: wrap; gap: 0 .75rem; color: #526456; font-size: .82rem; }
+.facts:not(:empty) { margin-top: .12rem; }
+.parameter pre { white-space: pre-wrap; margin: .3rem 0 0; color: var(--muted); }
+.empty, .unregistered { padding: 2.8rem 1rem; border: 1px dashed #c0cdbf; border-radius: .65rem; text-align: center; background: white; }
+.empty-symbol { display: inline-grid; place-items: center; width: 2.4rem; height: 2.4rem; background: #edf2e9; border-radius: 50%; }
+.empty h3 { font-size: 1.1rem; margin: .6rem 0 .2rem; }
+.empty p { margin: 0; color: var(--muted); font-size: .9rem; }
+
+/* The same small format symbols identify navigation and results. */
+.glyph { display: inline-grid; place-items: center; position: relative; width: 1.2rem; height: 1.2rem; flex: none; }
+.glyph i, .glyph i::before, .glyph i::after { display: block; position: relative; }
+.glyph i::before, .glyph i::after { position: absolute; }
+.glyph-all i { width: .43rem; height: .43rem; margin: -.56rem .56rem 0 0; border-radius: .09rem; background: currentColor; box-shadow: .56rem 0, 0 .56rem, .56rem .56rem; }
+.glyph-image i { width: 1.13rem; height: .93rem; overflow: hidden; border: 1.5px solid; border-radius: .16rem; }
+.glyph-image i::before { content: ""; width: .2rem; height: .2rem; top: 16%; left: 17%; background: currentColor; border-radius: 50%; }
+.glyph-image i::after { content: ""; width: .72rem; height: .72rem; top: 49%; left: 25%; border: 1.5px solid; transform: rotate(45deg); }
+.glyph-audio i { width: .14rem; height: 1.05rem; background: currentColor; border-radius: .2rem; }
+.glyph-audio i::before, .glyph-audio i::after { content: ""; width: .14rem; top: 22%; bottom: 22%; background: currentColor; border-radius: .2rem; }
+.glyph-audio i::before { left: -.3rem; }
+.glyph-audio i::after { right: -.3rem; top: 12%; bottom: 12%; }
+.glyph-video i { width: 1.12rem; height: .91rem; border: 1.5px solid; border-radius: .16rem; }
+.glyph-video i::after { content: ""; left: 36%; top: 24%; border-left: .33rem solid currentColor; border-top: .19rem solid transparent; border-bottom: .19rem solid transparent; }
+.glyph-document i, .glyph-other i { width: .84rem; height: 1.08rem; border: 1.5px solid; border-radius: .13rem; }
+.glyph-document i::after { content: ""; inset: 37% 15% 24%; border-block: 1.5px solid; }
+.glyph-other i::after { content: ""; inset: 0 0 auto auto; width: .24rem; height: .24rem; border-left: 1.5px solid; border-bottom: 1.5px solid; }
+.glyph-text i { width: .85rem; height: .86rem; border-top: 1.7px solid; }
+.glyph-text i::after { content: ""; top: 0; left: calc(50% - 1px); height: .75rem; border-left: 2px solid; }
+.glyph-mixed i { width: 1.12rem; height: .82rem; border: 1.5px solid; border-radius: .2rem; }
+.glyph-mixed i::after { content: ""; left: 15%; right: 15%; bottom: 24%; border-bottom: 1.5px dashed; }
+
+@media (min-width: 100rem) {
+  .shell { grid-template-columns: 16rem minmax(0, 1fr); }
+}
+@media (max-width: 70rem) {
+  :root { --columns: 2.2rem minmax(0, 1.12fr) minmax(0, 1fr) 6.1rem .6rem; --column-gap: .7rem; }
+  main { padding-inline: 1.6rem; }
+  .task-symbol { width: 2.2rem; height: 2.2rem; }
+}
+@media (max-width: 53rem) {
+  .shell { display: block; }
+  .sidebar { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: .75rem; height: auto; position: static; overflow: visible; padding: .75rem 1.25rem; }
+  .brand { padding: 0; font-size: 1.15rem; }
+  .brand-mark { width: 1.85rem; height: 1.85rem; }
+  .type-nav { display: none; }
+  .snapshot { margin: 0; padding: 0; border: 0; align-items: center; font-size: .7rem; }
+  .snapshot time { margin: 0; font-size: .67rem; }
+  main { padding: 1.7rem 1.25rem 2rem; }
+  .mobile-type { display: flex; }
+  .select-field { min-width: 8.2rem; }
+  .toolbar { gap: .5rem; }
+}
+@media (max-width: 43rem) {
+  .toolbar { display: grid; grid-template-columns: 1fr 1fr; margin-top: 1.1rem; }
+  .search-field { grid-column: 1 / -1; }
+  .select-field { min-width: 0; }
+  .result-head { margin-top: 1.4rem; }
+  .column-head { display: none; }
+  .task:first-of-type { border-top: 0; }
+  .task:first-of-type > summary { border-radius: .65rem .65rem 0 0; }
+  .task > summary { grid-template-columns: 2.15rem minmax(0, 1fr) auto .55rem; align-items: start; gap: .4rem .55rem; padding: .85rem .7rem; }
+  .task-label { align-self: center; }
+  .task-label strong { font-size: .96rem; }
+  .description { margin: .24rem 0 0; font-size: .8rem; }
+  .route { grid-column: 2 / -1; grid-row: 2; font-size: .8rem; }
+  .from, .to { display: grid; grid-template-columns: 3.05rem minmax(0, 1fr); gap: .3rem; align-items: baseline; }
+  .route-arrow { display: none; }
+  .format-label { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; color: var(--muted); font-weight: 600; font-size: .72rem; }
+  .status { grid-column: 3; grid-row: 1; align-self: start; margin-top: .1rem; font-size: .69rem; }
+  .chevron { grid-column: 4; grid-row: 1; align-self: start; margin-top: .51rem; }
+  .remedy { grid-column: 2 / -1; margin: 0; }
+  .task-details { margin-inline: .85rem; }
+  .parameter { grid-template-columns: minmax(6.1rem, .7fr) minmax(0, 1.2fr); gap: .55rem; }
+}
+@media (max-width: 26rem) {
+  main { padding-inline: .8rem; }
+  .sidebar { padding-inline: .9rem; }
+  .page-head { padding-bottom: 1.1rem; }
+  .snapshot .clock { display: none; }
+  .readiness { font-size: .77rem; }
+  .task > summary { grid-template-columns: 1.85rem minmax(0, 1fr) auto .44rem; }
+  .task-symbol { width: 1.85rem; height: 1.85rem; border-radius: .4rem; }
+  .task-label { grid-column: 2 / 4; }
+  .status { grid-column: 2 / 4; grid-row: 3; margin: .1rem 0 0; }
+  .remedy { grid-row: 4; }
+  .parameter { grid-template-columns: 1fr; gap: .15rem; }
+  .parameter small { display: inline; margin-left: .4rem; }
+}
+@media (forced-colors: active) {
+  .brand-mark, .status, .task-symbol { border: 1px solid CanvasText; }
+  .nav-items button[aria-pressed="true"] { outline: 2px solid Highlight; }
+  .glyph-all i, .glyph-audio i, .status-dot { forced-color-adjust: none; color: ButtonText; background: ButtonText; }
+}
+</style>
 </head>
 <body>
-  <main>
-    <p class="brand">A-Toolbox</p>
-    <h1 id="title">Supported tasks</h1>
-    <p class="note" id="preview-note">Design preview. Availability is shown for an example installation.</p>
-    <div class="catalog">
-      <table role="table" aria-labelledby="title" aria-describedby="preview-note">
-        <thead role="rowgroup">
-          <tr role="row">
-            <th scope="col" role="columnheader">Task</th>
-            <th scope="col" role="columnheader">Input</th>
-            <th scope="col" role="columnheader">Output</th>
-            <th scope="col" role="columnheader">Availability</th>
-          </tr>
-        </thead>
-        <tbody role="rowgroup">
-          <tr role="row" data-operation="image_resize">
-            <th scope="row" role="rowheader">Resize an image<span class="detail">Fit the longest edge to a pixel limit.</span></th>
-            <td role="cell"><span class="mobile-label" aria-hidden="true">Input</span><span>Still JPEG or PNG</span></td>
-            <td role="cell"><span class="mobile-label" aria-hidden="true">Output</span><span>Same as input</span></td>
-            <td role="cell"><span class="mobile-label" aria-hidden="true">Availability</span><span><span class="status">Ready</span></span></td>
-          </tr>
-          <tr role="row" data-operation="audio_trim">
-            <th scope="row" role="rowheader">Trim audio<span class="detail">Save a time range from a mono or stereo recording.</span></th>
-            <td role="cell"><span class="mobile-label" aria-hidden="true">Input</span><span>PCM WAV or MP3</span></td>
-            <td role="cell"><span class="mobile-label" aria-hidden="true">Output</span><span>16-bit PCM WAV</span></td>
-            <td role="cell"><span class="mobile-label" aria-hidden="true">Availability</span><span><span class="status">Ready</span></span></td>
-          </tr>
-          <tr role="row" data-operation="video_frame">
-            <th scope="row" role="rowheader">Extract a video frame<span class="detail">Save a still at a chosen timestamp.</span></th>
-            <td role="cell"><span class="mobile-label" aria-hidden="true">Input</span><span>H.264 MP4</span></td>
-            <td role="cell"><span class="mobile-label" aria-hidden="true">Output</span><span>PNG</span></td>
-            <td role="cell"><span class="mobile-label" aria-hidden="true">Availability</span><span><span class="status">Ready</span></span></td>
-          </tr>
-          <tr role="row" data-operation="document_to_pdf">
-            <th scope="row" role="rowheader">Export a document to PDF<span class="detail">Render the pages using local fonts.</span></th>
-            <td role="cell"><span class="mobile-label" aria-hidden="true">Input</span><span>DOCX or ODT</span></td>
-            <td role="cell"><span class="mobile-label" aria-hidden="true">Output</span><span>PDF</span></td>
-            <td role="cell"><span class="mobile-label" aria-hidden="true">Availability</span><span><span class="status setup">Needs setup</span><span class="hint">Install LibreOffice Writer.</span></span></td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  </main>
+  <a class="skip-link" href="#library">Skip to task library</a>
+  <div class="shell">
+    <aside class="sidebar" aria-label="Library navigation">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i></span>A-Toolbox</div>
+      <nav class="type-nav" data-enhance hidden aria-labelledby="input-heading">
+        <h2 id="input-heading">Browse by input</h2>
+        <div class="nav-items"><button type="button" data-kind="all" aria-pressed="true"><span class="glyph glyph-all" aria-hidden="true"><i></i></span><span>All tasks</span><span class="nav-count">8</span></button><button type="button" data-kind="image" aria-pressed="false"><span class="glyph glyph-image" aria-hidden="true"><i></i></span><span>Images</span><span class="nav-count">2</span></button><button type="button" data-kind="audio" aria-pressed="false"><span class="glyph glyph-audio" aria-hidden="true"><i></i></span><span>Audio</span><span class="nav-count">2</span></button><button type="button" data-kind="video" aria-pressed="false"><span class="glyph glyph-video" aria-hidden="true"><i></i></span><span>Video</span><span class="nav-count">3</span></button><button type="button" data-kind="document" aria-pressed="false"><span class="glyph glyph-document" aria-hidden="true"><i></i></span><span>Documents</span><span class="nav-count">1</span></button><button type="button" data-kind="text" aria-pressed="false"><span class="glyph glyph-text" aria-hidden="true"><i></i></span><span>Text</span><span class="nav-count">1</span></button></div>
+      </nav>
+      <div class="snapshot">
+        <span class="clock" aria-hidden="true"></span>
+        <div>Example installation</div>
+      </div>
+    </aside>
+
+    <main id="library" tabindex="-1">
+      <header class="page-head"><h1>Task library</h1>
+        <p class="readiness partial"><span aria-hidden="true"></span>7 of 8 ready</p>
+      </header>
+
+      <div class="toolbar" role="search" aria-label="Find a task" data-enhance hidden>
+        <label class="search-field" for="task-search">
+          <span class="magnifier" aria-hidden="true"></span>
+          <span class="sr-only">Search tasks, formats, or tool names</span>
+          <input id="task-search" type="search" placeholder="Search tasks, formats, or tool names"
+                 autocomplete="off" spellcheck="false" aria-controls="task-list">
+        </label>
+        <label class="select-field mobile-type"><span class="sr-only">Input file type</span>
+          <select id="file-type" aria-controls="task-list"><option value="all">All file types</option><option value="image">Images</option><option value="audio">Audio</option><option value="video">Video</option><option value="document">Documents</option><option value="text">Text</option></select>
+        </label>
+        <label class="select-field availability">
+          <span class="filter-glyph" aria-hidden="true"></span><span class="sr-only">Availability</span>
+          <select id="availability" aria-controls="task-list">
+            <option value="">All statuses</option><option>Ready</option><option>Needs setup</option><option>Disabled</option><option>Unavailable</option>
+          </select>
+        </label>
+      </div>
+      <noscript><p class="fallback">All registered tasks are listed below. Use your browser’s Find command to search.</p></noscript>
+
+      <section class="results" aria-labelledby="group-title">
+        <div class="result-head">
+          <h2 id="group-title">All tasks</h2>
+          <p id="result-count" role="status" aria-live="polite" aria-atomic="true">8 tasks</p>
+          <button type="button" class="reset" id="reset" hidden>Clear filters</button>
+        </div>
+        <div class="task-list" id="task-list">
+          <div class="column-head" aria-hidden="true"><span>Task</span><span>Input and output</span><span>Availability</span></div>
+
+    <details class="task" data-operation="image_resize" data-state="Ready"
+             data-kinds="image" data-inputs="jpg jpeg png" data-outputs="jpg jpeg png">
+      <summary aria-labelledby="title-0" aria-describedby="description-0 route-0 state-0">
+        <span class="task-symbol tone-image"><span class="glyph glyph-image" aria-hidden="true"><i></i></span></span>
+        <span class="task-label"><strong id="title-0">Resize an image</strong>
+          <span class="description" id="description-0">Fit the longest edge to a pixel limit.</span></span>
+        <span class="route" id="route-0">
+          <span class="from"><span class="format-label">Input</span> Still JPEG or PNG</span>
+          <span class="to"><span class="route-arrow" aria-hidden="true">↳</span><span class="format-label">Output</span> Same as input</span>
+        </span>
+        <span class="status status-ready" id="state-0">
+          <span class="status-dot" aria-hidden="true"></span>Ready</span>
+        <span class="chevron" aria-hidden="true"></span>
+      </summary>
+      <div class="task-details">
+        <dl class="identity"><div><dt>Agent tool</dt><dd><code>image_resize</code></dd></div>
+          <div><dt>Plug-in</dt><dd><code>image</code></dd></div></dl>
+        <h3>Parameters</h3><dl class="parameters"><div class="parameter"><dt><code>path</code><small>Required · string</small></dt><dd>File path relative to this workspace.<div class="facts"><span>Minimum length <code>1</code></span></div></dd></div><div class="parameter"><dt><code>max_edge_px</code><small>Required · integer</small></dt><dd>Maximum edge in pixels. Smaller images keep their size.<div class="facts"><span>Minimum <code>1</code></span></div></dd></div></dl>
+      </div>
+    </details>
+
+    <details class="task" data-operation="image_remove_background" data-state="Ready"
+             data-kinds="image" data-inputs="jpg jpeg png" data-outputs="png">
+      <summary aria-labelledby="title-1" aria-describedby="description-1 route-1 state-1">
+        <span class="task-symbol tone-image"><span class="glyph glyph-image" aria-hidden="true"><i></i></span></span>
+        <span class="task-label"><strong id="title-1">Remove an image background</strong>
+          <span class="description" id="description-1">Keep the foreground of a portrait or single product photo as a cutout with soft edges.</span></span>
+        <span class="route" id="route-1">
+          <span class="from"><span class="format-label">Input</span> Still JPEG or PNG</span>
+          <span class="to"><span class="route-arrow" aria-hidden="true">↳</span><span class="format-label">Output</span> Transparent PNG</span>
+        </span>
+        <span class="status status-ready" id="state-1">
+          <span class="status-dot" aria-hidden="true"></span>Ready</span>
+        <span class="chevron" aria-hidden="true"></span>
+      </summary>
+      <div class="task-details">
+        <dl class="identity"><div><dt>Agent tool</dt><dd><code>image_remove_background</code></dd></div>
+          <div><dt>Plug-in</dt><dd><code>image</code></dd></div></dl>
+        <h3>Parameters</h3><dl class="parameters"><div class="parameter"><dt><code>path</code><small>Required · string</small></dt><dd>File path relative to this workspace.<div class="facts"><span>Minimum length <code>1</code></span></div></dd></div></dl>
+      </div>
+    </details>
+
+    <details class="task" data-operation="audio_trim" data-state="Ready"
+             data-kinds="audio" data-inputs="wav mp3" data-outputs="wav">
+      <summary aria-labelledby="title-2" aria-describedby="description-2 route-2 state-2">
+        <span class="task-symbol tone-audio"><span class="glyph glyph-audio" aria-hidden="true"><i></i></span></span>
+        <span class="task-label"><strong id="title-2">Trim audio</strong>
+          <span class="description" id="description-2">Save a time range from a mono or stereo recording.</span></span>
+        <span class="route" id="route-2">
+          <span class="from"><span class="format-label">Input</span> PCM WAV or MP3</span>
+          <span class="to"><span class="route-arrow" aria-hidden="true">↳</span><span class="format-label">Output</span> 16-bit PCM WAV</span>
+        </span>
+        <span class="status status-ready" id="state-2">
+          <span class="status-dot" aria-hidden="true"></span>Ready</span>
+        <span class="chevron" aria-hidden="true"></span>
+      </summary>
+      <div class="task-details">
+        <dl class="identity"><div><dt>Agent tool</dt><dd><code>audio_trim</code></dd></div>
+          <div><dt>Plug-in</dt><dd><code>media</code></dd></div></dl>
+        <h3>Parameters</h3><dl class="parameters"><div class="parameter"><dt><code>path</code><small>Required · string</small></dt><dd>File path relative to this workspace.<div class="facts"><span>Minimum length <code>1</code></span></div></dd></div><div class="parameter"><dt><code>start_ms</code><small>Required · integer</small></dt><dd>Inclusive start in milliseconds.<div class="facts"><span>Minimum <code>0</code></span></div></dd></div><div class="parameter"><dt><code>end_ms</code><small>Required · integer</small></dt><dd>Exclusive end in milliseconds.<div class="facts"><span>Minimum <code>0</code></span></div></dd></div></dl>
+      </div>
+    </details>
+
+    <details class="task" data-operation="video_frame" data-state="Ready"
+             data-kinds="video" data-inputs="mp4" data-outputs="png">
+      <summary aria-labelledby="title-3" aria-describedby="description-3 route-3 state-3">
+        <span class="task-symbol tone-video"><span class="glyph glyph-video" aria-hidden="true"><i></i></span></span>
+        <span class="task-label"><strong id="title-3">Extract a video frame</strong>
+          <span class="description" id="description-3">Save the first frame at or after a chosen timestamp.</span></span>
+        <span class="route" id="route-3">
+          <span class="from"><span class="format-label">Input</span> H.264 MP4</span>
+          <span class="to"><span class="route-arrow" aria-hidden="true">↳</span><span class="format-label">Output</span> PNG</span>
+        </span>
+        <span class="status status-ready" id="state-3">
+          <span class="status-dot" aria-hidden="true"></span>Ready</span>
+        <span class="chevron" aria-hidden="true"></span>
+      </summary>
+      <div class="task-details">
+        <dl class="identity"><div><dt>Agent tool</dt><dd><code>video_frame</code></dd></div>
+          <div><dt>Plug-in</dt><dd><code>media</code></dd></div></dl>
+        <h3>Parameters</h3><dl class="parameters"><div class="parameter"><dt><code>path</code><small>Required · string</small></dt><dd>File path relative to this workspace.<div class="facts"><span>Minimum length <code>1</code></span></div></dd></div><div class="parameter"><dt><code>time_ms</code><small>Required · number</small></dt><dd>Milliseconds from the first displayed frame. Fractional offsets are supported.<div class="facts"><span>Minimum <code>0</code></span></div></dd></div></dl>
+      </div>
+    </details>
+
+    <details class="task" data-operation="video_detect_cuts" data-state="Ready"
+             data-kinds="video" data-inputs="mp4" data-outputs="json">
+      <summary aria-labelledby="title-4" aria-describedby="description-4 route-4 state-4">
+        <span class="task-symbol tone-video"><span class="glyph glyph-video" aria-hidden="true"><i></i></span></span>
+        <span class="task-label"><strong id="title-4">Find video cuts</strong>
+          <span class="description" id="description-4">List the first frame of each detected hard cut with a timestamp for frame extraction.</span></span>
+        <span class="route" id="route-4">
+          <span class="from"><span class="format-label">Input</span> H.264 MP4</span>
+          <span class="to"><span class="route-arrow" aria-hidden="true">↳</span><span class="format-label">Output</span> JSON cut list</span>
+        </span>
+        <span class="status status-ready" id="state-4">
+          <span class="status-dot" aria-hidden="true"></span>Ready</span>
+        <span class="chevron" aria-hidden="true"></span>
+      </summary>
+      <div class="task-details">
+        <dl class="identity"><div><dt>Agent tool</dt><dd><code>video_detect_cuts</code></dd></div>
+          <div><dt>Plug-in</dt><dd><code>media</code></dd></div></dl>
+        <h3>Parameters</h3><dl class="parameters"><div class="parameter"><dt><code>path</code><small>Required · string</small></dt><dd>File path relative to this workspace.<div class="facts"><span>Minimum length <code>1</code></span></div></dd></div></dl>
+      </div>
+    </details>
+
+    <details class="task" data-operation="media_generate_subtitles" data-state="Ready"
+             data-kinds="audio video" data-inputs="wav mp3 mp4" data-outputs="srt">
+      <summary aria-labelledby="title-5" aria-describedby="description-5 route-5 state-5">
+        <span class="task-symbol tone-mixed"><span class="glyph glyph-mixed" aria-hidden="true"><i></i></span></span>
+        <span class="task-label"><strong id="title-5">Generate English subtitles</strong>
+          <span class="description" id="description-5">Transcribe English speech into editable, timed subtitles. Up to three minutes of audio.</span></span>
+        <span class="route" id="route-5">
+          <span class="from"><span class="format-label">Input</span> PCM WAV, MP3 or H.264 MP4 with AAC or MP3 audio</span>
+          <span class="to"><span class="route-arrow" aria-hidden="true">↳</span><span class="format-label">Output</span> SubRip (SRT)</span>
+        </span>
+        <span class="status status-ready" id="state-5">
+          <span class="status-dot" aria-hidden="true"></span>Ready</span>
+        <span class="chevron" aria-hidden="true"></span>
+      </summary>
+      <div class="task-details">
+        <dl class="identity"><div><dt>Agent tool</dt><dd><code>media_generate_subtitles</code></dd></div>
+          <div><dt>Plug-in</dt><dd><code>media</code></dd></div></dl>
+        <h3>Parameters</h3><dl class="parameters"><div class="parameter"><dt><code>path</code><small>Required · string</small></dt><dd>File path relative to this workspace.<div class="facts"><span>Minimum length <code>1</code></span></div></dd></div><div class="parameter"><dt><code>language</code><small>Optional · string</small></dt><dd>Spoken language. English is currently supported.<div class="facts"><span>Choices <code>en</code></span><span>Default <code>en</code></span></div></dd></div></dl>
+      </div>
+    </details>
+
+    <details class="task" data-operation="text_to_speech" data-state="Ready"
+             data-kinds="text" data-inputs="txt" data-outputs="wav">
+      <summary aria-labelledby="title-6" aria-describedby="description-6 route-6 state-6">
+        <span class="task-symbol tone-text"><span class="glyph glyph-text" aria-hidden="true"><i></i></span></span>
+        <span class="task-label"><strong id="title-6">Read English text aloud</strong>
+          <span class="description" id="description-6">Narrate up to 2,000 characters in the Heart or Michael voice.</span></span>
+        <span class="route" id="route-6">
+          <span class="from"><span class="format-label">Input</span> US English text (.txt, UTF-8)</span>
+          <span class="to"><span class="route-arrow" aria-hidden="true">↳</span><span class="format-label">Output</span> 24 kHz mono PCM WAV</span>
+        </span>
+        <span class="status status-ready" id="state-6">
+          <span class="status-dot" aria-hidden="true"></span>Ready</span>
+        <span class="chevron" aria-hidden="true"></span>
+      </summary>
+      <div class="task-details">
+        <dl class="identity"><div><dt>Agent tool</dt><dd><code>text_to_speech</code></dd></div>
+          <div><dt>Plug-in</dt><dd><code>media</code></dd></div></dl>
+        <h3>Parameters</h3><dl class="parameters"><div class="parameter"><dt><code>path</code><small>Required · string</small></dt><dd>File path relative to this workspace.<div class="facts"><span>Minimum length <code>1</code></span></div></dd></div><div class="parameter"><dt><code>voice</code><small>Optional · string</small></dt><dd>English preset voice to use for the narration.<div class="facts"><span>Choices <code>heart, michael</code></span><span>Default <code>heart</code></span></div></dd></div></dl>
+      </div>
+    </details>
+
+    <details class="task" data-operation="document_to_pdf" data-state="Needs setup"
+             data-kinds="document" data-inputs="docx odt" data-outputs="pdf">
+      <summary aria-labelledby="title-7" aria-describedby="description-7 route-7 state-7 hint-7">
+        <span class="task-symbol tone-document"><span class="glyph glyph-document" aria-hidden="true"><i></i></span></span>
+        <span class="task-label"><strong id="title-7">Export a document to PDF</strong>
+          <span class="description" id="description-7">Render the pages using local fonts.</span></span>
+        <span class="route" id="route-7">
+          <span class="from"><span class="format-label">Input</span> DOCX or ODT</span>
+          <span class="to"><span class="route-arrow" aria-hidden="true">↳</span><span class="format-label">Output</span> PDF</span>
+        </span>
+        <span class="status status-setup" id="state-7">
+          <span class="status-dot" aria-hidden="true"></span>Needs setup</span>
+        <span class="chevron" aria-hidden="true"></span><span class="remedy" id="hint-7">Install LibreOffice Writer or set engines.soffice.</span>
+      </summary>
+      <div class="task-details">
+        <dl class="identity"><div><dt>Agent tool</dt><dd><code>document_to_pdf</code></dd></div>
+          <div><dt>Plug-in</dt><dd><code>documents</code></dd></div></dl>
+        <h3>Parameters</h3><dl class="parameters"><div class="parameter"><dt><code>path</code><small>Required · string</small></dt><dd>File path relative to this workspace.<div class="facts"><span>Minimum length <code>1</code></span></div></dd></div></dl>
+      </div>
+    </details>
+        </div>
+
+        <div class="empty" id="no-match" hidden>
+          <span class="empty-symbol" aria-hidden="true"><i class="magnifier"></i></span>
+          <h3>No matching tasks</h3>
+          <p>Try another search or clear the filters.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script>(() => {
+  "use strict";
+
+  const search = document.getElementById("task-search");
+  const fileType = document.getElementById("file-type");
+  const availability = document.getElementById("availability");
+  const reset = document.getElementById("reset");
+  const list = document.getElementById("task-list");
+  const count = document.getElementById("result-count");
+  const heading = document.getElementById("group-title");
+  const empty = document.getElementById("no-match");
+  const buttons = Array.from(document.querySelectorAll("button[data-kind]"));
+  const fold = text => text.normalize("NFKC").toLowerCase().trim();
+
+  const tasks = Array.from(list.querySelectorAll(".task"), element => {
+    const {operation, inputs, outputs, kinds, state} = element.dataset;
+    const terms = [
+      operation, inputs, outputs, kinds, element.querySelector(".task-label").textContent,
+      element.querySelector(".route").textContent
+    ];
+    return {element, state, kinds: kinds.split(" "), inputs: inputs.split(" "), text: fold(terms.join(" "))};
+  });
+  const toolNames = new Set(tasks.map(task => fold(task.element.dataset.operation)));
+  const extensions = new Set(tasks.flatMap(task => [...task.inputs, ...task.element.dataset.outputs.split(" ")]));
+
+  function update() {
+    const kind = fileType.value;
+    const query = fold(search.value);
+    const words = query.split(/\s+/);
+    // A filename identifies an input. A plain format name can also match an output.
+    const suffix = /(?:^|\S)\.([a-z0-9]{1,12})$/.exec(query)?.[1];
+    const filename = suffix && extensions.has(suffix) && !toolNames.has(query);
+    let visible = 0;
+
+    for (const task of tasks) {
+      const matches = (kind === "all" || task.kinds.includes(kind))
+        && (!availability.value || task.state === availability.value)
+        && (filename ? task.inputs.includes(suffix) : words.every(word => task.text.includes(word)));
+      task.element.hidden = !matches;
+      if (matches) visible += 1;
+    }
+
+    for (const button of buttons) {
+      button.setAttribute("aria-pressed", String(button.dataset.kind === kind));
+    }
+    heading.textContent = kind === "all" ? "All tasks" : fileType.selectedOptions[0].text;
+    count.textContent = String(visible) + (visible === 1 ? " task" : " tasks");
+    list.hidden = visible === 0;
+    empty.hidden = visible > 0 || tasks.length === 0;
+    reset.hidden = !query && !availability.value && kind === "all";
+  }
+
+  for (const button of buttons) {
+    button.addEventListener("click", () => {
+      fileType.value = button.dataset.kind;
+      update();
+    });
+  }
+  search.addEventListener("input", update);
+  fileType.addEventListener("change", update);
+  availability.addEventListener("change", update);
+  reset.addEventListener("click", () => {
+    search.value = "";
+    fileType.value = "all";
+    availability.value = "";
+    update();
+    search.focus();
+  });
+
+  update();
+  document.querySelectorAll("[data-enhance]").forEach(element => { element.hidden = false; });
+})();
+</script>
 </body>
 </html>

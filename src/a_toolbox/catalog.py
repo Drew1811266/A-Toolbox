@@ -1,5 +1,7 @@
+import json
 import os
 import tempfile
+from collections import Counter
 from datetime import datetime
 from hashlib import sha256
 from html import escape
@@ -7,38 +9,179 @@ from importlib.resources import files
 from pathlib import Path
 from string import Template
 
+INPUT_LABELS = {
+    "image": "Images",
+    "audio": "Audio",
+    "video": "Video",
+    "document": "Documents",
+    "text": "Text",
+    "other": "Other files",
+}
+INPUT_EXTENSIONS = {
+    "image": "jpg jpeg png webp gif bmp tiff tif avif heic heif svg ico jxl",
+    "audio": "wav mp3 flac m4a aac aif aiff ogg opus wma",
+    "video": "mp4 mov webm mkv avi m4v mpg mpeg wmv",
+    "document": "doc docx odt pdf rtf xls xlsx ods ppt pptx odp epub",
+    "text": "txt md markdown csv tsv json jsonl xml yaml yml html htm log srt vtt",
+}
+KIND_BY_EXTENSION = {
+    ext: kind
+    for kind, extensions in INPUT_EXTENSIONS.items()
+    for ext in extensions.split()
+}
+STATES = {
+    "Ready": "ready",
+    "Needs setup": "setup",
+    "Disabled": "disabled",
+    "Unavailable": "unavailable",
+}
 
-def render(registry):
-    def cell(label, body):
-        return f'<td role="cell"><span class="mobile-label" aria-hidden="true">{label}</span><span>{body}</span></td>'
 
-    rows = []
-    for entry in registry.rows:
-        task = entry.task
-        state = escape(entry.state)
-        cls = "status" if entry.state == "Ready" else "status setup"
-        hint = f'<span class="hint">{escape(entry.hint)}</span>' if entry.hint else ""
-        status = f'<span class="{cls}">{state}</span>{hint}'
-        rows.append(
-            f'<tr role="row" data-operation="{escape(task.name)}" data-state="{state}">'
-            f'<th scope="row" role="rowheader">{escape(task.title)}<span class="detail">{escape(task.description)}</span></th>'
-            + cell("Input", escape(task.input_label))
-            + cell("Output", escape(task.output_label))
-            + cell("Availability", status)
-            + "</tr>"
+def glyph(kind):
+    return f'<span class="glyph glyph-{kind}" aria-hidden="true"><i></i></span>'
+
+
+def parameter_html(name, schema, required):
+    """Show common constraints inline and preserve other JSON Schema rules."""
+    rule = dict(schema) if isinstance(schema, dict) else {}
+    description = rule.pop("description", "")
+    kind = rule.pop("type", "")
+    if isinstance(kind, list):
+        kind = " / ".join(kind)
+    labels = {
+        "enum": "Choices",
+        "default": "Default",
+        "minimum": "Minimum",
+        "maximum": "Maximum",
+        "minLength": "Minimum length",
+        "maxLength": "Maximum length",
+    }
+    facts = []
+    for key, label in labels.items():
+        if key in rule:
+            value = rule.pop(key)
+            values = value if key == "enum" else [value]
+            formatted = ", ".join(
+                escape(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False))
+                for v in values
+            )
+            facts.append(f"<span>{label} <code>{formatted}</code></span>")
+    details = ""
+    if rule or isinstance(schema, bool):
+        remaining = rule if isinstance(schema, dict) else schema
+        details = (
+            f"<pre>{escape(json.dumps(remaining, ensure_ascii=False, indent=2))}</pre>"
         )
-    issues = "".join(
-        f"<p>{escape(issue['provider'])}: {escape(issue['reason'])}</p>"
-        for issue in registry.issues
+    requirement = "Required" if required else "Optional"
+    kind_label = f" · {escape(kind)}" if kind else ""
+    return (
+        f'<div class="parameter"><dt><code>{escape(name)}</code>'
+        f"<small>{requirement}{kind_label}</small></dt>"
+        f'<dd>{escape(description)}<div class="facts">{"".join(facts)}</div>{details}</dd></div>'
     )
-    template = Template(
-        files("a_toolbox").joinpath("assets/catalog.html").read_text(encoding="utf-8")
+
+
+def task_html(entry, index, kinds):
+    task = entry.task
+    state = escape(entry.state)
+    schema = task.input_schema
+    parameters = "".join(
+        parameter_html(name, rule, name in schema["required"])
+        for name, rule in schema["properties"].items()
     )
-    checked = datetime.now().astimezone()
+    hint = ""
+    described_by = f"description-{index} route-{index} state-{index}"
+    if entry.hint:
+        hint = f'<span class="remedy" id="hint-{index}">{escape(entry.hint)}</span>'
+        described_by += f" hint-{index}"
+    kind = kinds[0] if len(kinds) == 1 else "mixed"
+    inputs = " ".join(task.formats)
+    outputs = " ".join(dict.fromkeys(fmt[0] for fmt in task.formats.values()))
+    return f"""
+    <details class="task" data-operation="{escape(task.name)}" data-state="{state}"
+             data-kinds="{" ".join(kinds)}" data-inputs="{escape(inputs)}" data-outputs="{escape(outputs)}">
+      <summary aria-labelledby="title-{index}" aria-describedby="{described_by}">
+        <span class="task-symbol tone-{kind}">{glyph(kind)}</span>
+        <span class="task-label"><strong id="title-{index}">{escape(task.title)}</strong>
+          <span class="description" id="description-{index}">{escape(task.description)}</span></span>
+        <span class="route" id="route-{index}">
+          <span class="from"><span class="format-label">Input</span> {escape(task.input_label)}</span>
+          <span class="to"><span class="route-arrow" aria-hidden="true">↳</span><span class="format-label">Output</span> {escape(task.output_label)}</span>
+        </span>
+        <span class="status status-{STATES.get(entry.state, "unavailable")}" id="state-{index}">
+          <span class="status-dot" aria-hidden="true"></span>{state}</span>
+        <span class="chevron" aria-hidden="true"></span>{hint}
+      </summary>
+      <div class="task-details">
+        <dl class="identity"><div><dt>Agent tool</dt><dd><code>{escape(task.name)}</code></dd></div>
+          <div><dt>Plug-in</dt><dd><code>{escape(entry.provider.id)}</code></dd></div></dl>
+        <h3>Parameters</h3><dl class="parameters">{parameters}</dl>
+      </div>
+    </details>"""
+
+
+def render(registry, *, preview=False):
+    counts = Counter()
+    rows = []
+    for index, entry in enumerate(registry.rows):
+        present = {
+            KIND_BY_EXTENSION.get(ext.lower(), "other") for ext in entry.task.formats
+        }
+        kinds = [kind for kind in INPUT_LABELS if kind in present]
+        counts.update(kinds)
+        rows.append(task_html(entry, index, kinds))
+
+    total = len(rows)
+    ready = sum(row.state == "Ready" for row in registry.rows)
+    filters = [("all", "All tasks", total)]
+    filters.extend(
+        (kind, label, counts[kind])
+        for kind, label in INPUT_LABELS.items()
+        if counts[kind]
+    )
+    buttons = "".join(
+        f'<button type="button" data-kind="{kind}" aria-pressed="{str(kind == "all").lower()}">'
+        f'{glyph(kind)}<span>{label}</span><span class="nav-count">{count}</span></button>'
+        for kind, label, count in filters
+    )
+    issues = ""
+    if registry.issues:
+        notices = "".join(
+            f"<li><strong>{escape(issue['provider'])}</strong> {escape(issue['reason'])}</li>"
+            for issue in registry.issues
+        )
+        issues = f'<section class="issues" aria-label="Plug-in issues"><h2>Plug-in issues</h2><ul>{notices}</ul></section>'
+    assets = files("a_toolbox").joinpath("assets")
+    template = Template(assets.joinpath("catalog.html").read_text(encoding="utf-8"))
+    snapshot = "Example installation"
+    if not preview:
+        checked = datetime.now().astimezone()
+        snapshot = (
+            f'Availability checked<time datetime="{checked.isoformat(timespec="seconds")}">'
+            f"{escape(checked.strftime('%d %b %Y, %H:%M %z'))}</time>"
+        )
     return template.substitute(
+        styles=assets.joinpath("catalog.css").read_text(encoding="utf-8"),
+        script=assets.joinpath("catalog.js").read_text(encoding="utf-8"),
         rows="\n".join(rows),
-        timestamp=checked.isoformat(timespec="seconds"),
-        checked=escape(checked.strftime("%d %b %Y, %H:%M %z")),
+        buttons=buttons,
+        total=total,
+        ready=ready,
+        readiness_class="all-ready" if total and ready == total else "partial",
+        result_count=f"{total} {'task' if total == 1 else 'tasks'}",
+        list_hidden="" if total else " hidden",
+        no_tasks=""
+        if total
+        else '<p class="unregistered">No tasks are registered.</p>',
+        kind_options="".join(
+            f'<option value="{kind}">{"All file types" if kind == "all" else label}</option>'
+            for kind, label, _ in filters
+        ),
+        status_options="".join(
+            f"<option>{escape(state)}</option>"
+            for state in dict.fromkeys([*STATES, *(r.state for r in registry.rows)])
+        ),
+        snapshot=snapshot,
         issues=issues,
     )
 

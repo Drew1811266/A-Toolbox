@@ -1,5 +1,11 @@
 # Local compatibility record
 
+## Offline Task library
+
+On 6 December 2026, the generated HTML and a fresh connection using the project's Codex configuration reported the same eight ready exports. Searching for `MP4` or `clips/rough cut.MP4` found frame extraction, cut detection and subtitles. In a separate wheel installation, enabling the independently packaged text example added a ninth task. Selecting **Text** and **Ready** found its `text_count` tool and parameters. [Browser interaction tests](../../tests/test_catalog_browser.py) · [Example plug-in](../../examples/text-stats)
+
+Chrome 158 on Windows displayed the local file at eight widths from 320 to 1440 CSS pixels with networking disabled. At each width, all eight disclosures had accessible names and the page fit horizontally. Keyboard checks covered skipping to search, opening and closing a task, and clearing filters. With JavaScript disabled, the native disclosures still opened. A synthetic 160-task library exercised combined search, input-type and availability filters. The browser recorded zero remote requests and zero script errors. [Example library](../design/supported-tasks.html)
+
 ## 0.4.0 English narration
 
 On 6 December 2026, the configured project MCP server listed eight ready exports and `toolbox_status`. Fourteen offline calls exercised all eight tasks. Heart rendered the 23-word notice in 1.80 s on the reference Windows CPU. Its 409,244-byte WAV contained 204,600 mono, 16-bit samples at 24 kHz (8.525 s). Passing the returned path to `audio_trim` produced exactly 36,000 samples for the first 1.5 s. The subtitle tool in the running Codex chat recovered the original words in four timed cues. A separate project connection rendered the same notice with Michael in 2.40 s, producing 228,600 samples (9.525 s). [Acceptance client](../../tests/acceptance.py) · [Original notice](../../tests/fixtures/narration/notice.txt)

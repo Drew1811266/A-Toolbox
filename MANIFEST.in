@@ -1,6 +1,8 @@
 include .codex/config.toml uv.lock
 include tests/fixtures/narration/notice.txt
+include tests/catalog_interactions.js
 recursive-include tests *.py *.json *.jpg *.png *.wav *.mp3 *.mp4 *.docx *.odt *.md
 recursive-include docs *.md *.html
+include docs/design/preview.py
 include examples/text-stats/pyproject.toml examples/text-stats/LICENSE
 include examples/text-stats/a_toolbox_text_stats/__init__.py examples/text-stats/a_toolbox_text_stats/provider.json

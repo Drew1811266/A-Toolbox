@@ -22,7 +22,9 @@ uv sync --locked --inexact --extra image --extra documents
 uv run --no-sync a-toolbox tasks
 ```
 
-The second command checks the installation and opens a local HTML file in your default browser. Each row gives the input, output and current availability. Run it again after changing the installation. Use `tasks --no-open` to print the path or `status` to print the same registry as JSON. The catalog works offline and with an empty asset folder.
+The second command checks this installation and opens the **Task library** in your browser. Choose an input file type, filter by availability, or search by task, format or MCP tool name. For example, search for `interview.mp4` to see the tasks that accept that file type. Search for `PNG` to include tasks that produce PNGs as well.
+
+Expand a task to see its exact tool name, plug-in, and required and optional parameters. Setup instructions appear beside tasks that need them. The page works offline, including with an empty asset folder. Rerun `tasks` after installing a plug-in or model to refresh the snapshot. Use `tasks --no-open` to print its path or `status` to print the registry as JSON. [Open an example library](docs/design/supported-tasks.html)
 
 Pillow supplies image resizing. Trimming, frame extraction, cut detection and subtitling need matching local FFmpeg and ffprobe executables with the listed codecs. Narration uses its own local CPU runtime. Document export needs LibreOffice Writer and the Python documents extra. You can start with just `uv sync --locked --extra image` and add engines later. [Compatibility record](docs/evaluation/compatibility.md) · [FFmpeg downloads](https://ffmpeg.org/download.html) · [LibreOffice downloads](https://www.libreoffice.org/download/download-libreoffice/)
 
