@@ -1,6 +1,6 @@
 # File format conversion for local agents
 
-**Integration plan · 6 December 2026.** Give an agent a workspace file and an explicit destination format. Return a verified local file it can pass to the next tool. The first milestone defines eight directed conversions across four asset types alongside the existing `document_to_pdf` export. The release qualification records the checks, measured results and tested platforms. [Release qualification](../../evaluation/format-conversion-release.md) · [Engine comparison and fixture results](../../evaluation/format-conversion.md)
+**Integration plan · 6 December 2026.** Give an agent a workspace file and an explicit destination format. Return a verified local file it can pass to the next tool. Version 0.4.1 completed the five release gates for eight directed conversions across four asset types alongside the existing `document_to_pdf` export. The release record includes the checks, measurements and tested platforms. The broader format roadmap below defines the criteria for later additions. [Release qualification](../../evaluation/format-conversion-release.md) · [Engine comparison and fixture results](../../evaluation/format-conversion.md)
 
 ## First milestone
 
