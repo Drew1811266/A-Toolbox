@@ -126,6 +126,9 @@ def generate(exe, source, output, ctx, options, streams, language):
             "-ng",
             "-t",
             "4",
+            # Reusing earlier text can collapse a repeated passage into one occurrence.
+            "--max-context",
+            "0",
             "-ml",
             "48",
             "-sow",

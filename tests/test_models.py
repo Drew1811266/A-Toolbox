@@ -46,6 +46,46 @@ def response(data, status=200, byte_range=None):
     return stream
 
 
+def test_bundle_is_identical_online_offline_and_portable(tmp_path, monkeypatch):
+    contents = {"graphs/voice.bin": b"weights", "voices/test.bin": b"voice"}
+    files = tuple(
+        models.Weights(path, len(data), hashlib.sha256(data).hexdigest())
+        for path, data in contents.items()
+    )
+    bundle = models.Bundle(
+        "pair.zip",
+        248,
+        "1aaa93594159fde02c3b4caa67c89bafb27b6a82b1756a9fd70d8a2948cf4d5b",
+        files,
+    )
+    monkeypatch.setitem(models.PACKS, "pair", bundle)
+    source = tmp_path / "originals"
+    for name, data in contents.items():
+        member = source / name
+        member.parent.mkdir(parents=True)
+        member.write_bytes(data)
+    offline = models.install("pair", tmp_path / "offline", source)
+    portable = models.install("pair", tmp_path / "portable", offline)
+    requested = []
+
+    def download(member, writer):
+        requested.append(member.filename)
+        writer.write(contents[member.filename])
+
+    monkeypatch.setattr(models, "download", download)
+    online = models.install("pair", tmp_path / "online")
+    assert requested == list(contents)
+    assert online.read_bytes() == portable.read_bytes() == offline.read_bytes()
+    offline.write_bytes(b"previous pack")
+    (source / "voices/test.bin").write_bytes(b"wrong")
+    with pytest.raises(ValueError, match="voices/test.bin"):
+        models.install("pair", offline.parent, source)
+    assert (
+        list(offline.parent.iterdir()) == [offline]
+        and offline.read_bytes() == b"previous pack"
+    )
+
+
 @pytest.mark.parametrize("full_fallback", [False, True])
 def test_interrupted_download_resumes_verified_bytes(
     tmp_path, monkeypatch, full_fallback
@@ -105,7 +145,11 @@ def test_wrong_range_never_replaces_previous_model(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(
     "task,setting",
-    [("media_generate_subtitles", "speech"), ("image_remove_background", "matting")],
+    [
+        ("media_generate_subtitles", "speech"),
+        ("image_remove_background", "matting"),
+        ("text_to_speech", "narration"),
+    ],
 )
 def test_missing_weights_only_affect_their_task(
     settings, registry, monkeypatch, task, setting
@@ -114,9 +158,12 @@ def test_missing_weights_only_affect_their_task(
         pytest.fail("Discovery tried to access the network")
 
     monkeypatch.setattr("urllib.request.urlopen", no_download)
-    missing = models.PACKS[
-        settings.speech_model if setting == "speech" else models.MATTING_MODEL
-    ]
+    names = {
+        "speech": settings.speech_model,
+        "matting": models.MATTING_MODEL,
+        "narration": models.NARRATION_MODEL,
+    }
+    missing = models.PACKS[names[setting]]
     original = models.verified
     monkeypatch.setattr(
         models, "verified", lambda path, pack: pack != missing and original(path, pack)

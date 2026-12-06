@@ -11,7 +11,7 @@ def test_missing_pillow_metadata_preserves_status(settings, monkeypatch):
 
     monkeypatch.setattr("a_toolbox.registry.metadata.version", missing)
     registry = Registry(replace(settings, enabled=frozenset({"image"})))
-    assert not registry.ready and len(registry.status()["tasks"]) == 7
+    assert not registry.ready and len(registry.status()["tasks"]) == 8
     assert "Pillow" in next(
         row.hint for row in registry.rows if row.task.name == "image_resize"
     )
@@ -34,17 +34,20 @@ def test_broken_native_image_import_is_not_ready(settings, tmp_path, monkeypatch
     )
 
 
-def test_unrelated_binary_cannot_break_other_providers(settings, monkeypatch):
+def test_unrelated_binary_cannot_break_other_providers(settings, registry, monkeypatch):
     monkeypatch.setattr("a_toolbox.registry.probe", lambda *args: "another program")
     option = replace(settings, enabled=frozenset({"media", "image"}))
     # Supply existing paths so the engine version check runs on every host.
     from sys import executable
 
-    registry = Registry(
+    broken = Registry(
         replace(option, engine_paths={"ffmpeg": executable, "ffprobe": executable})
     )
-    assert "image_resize" in registry.ready
-    assert all(row.provider.id == "image" for row in registry.ready.values())
-    assert all(
-        row.state != "Ready" for row in registry.rows if row.provider.id == "media"
-    )
+    assert "image_resize" in broken.ready
+    assert ("text_to_speech" in broken.ready) == ("text_to_speech" in registry.ready)
+    assert {
+        "video_frame",
+        "audio_trim",
+        "video_detect_cuts",
+        "media_generate_subtitles",
+    }.isdisjoint(broken.ready)

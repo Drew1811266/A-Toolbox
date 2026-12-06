@@ -232,6 +232,10 @@ def video_frame(exe, source, out, args, ctx, options, streams):
 
 
 def run(operation, source, output, arguments, context):
+    if operation == "text_to_speech":
+        from .narration import narrate
+
+        return narrate(source, output, arguments, context)
     exe = context.engines["ffmpeg"]
     options, streams = stream_info(source, context.engines["ffprobe"])
     if operation == "media_generate_subtitles":

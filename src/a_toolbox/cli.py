@@ -40,7 +40,7 @@ def main():
     install_cmd.add_argument(
         "--from-file",
         type=Path,
-        help="import downloaded weights after verifying SHA-256",
+        help="import a verified model file, or a directory of the published files for a voice pack",
     )
     install_cmd.add_argument("--config", type=Path)
     args = parser.parse_args()

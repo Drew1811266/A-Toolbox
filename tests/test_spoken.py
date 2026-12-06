@@ -1,11 +1,10 @@
 import json
-import re
 import shutil
 import subprocess
 import wave
 
 import pytest
-from conftest import ROOT, invoke, require
+from conftest import ROOT, invoke, read_srt, require
 from PIL import Image
 
 from a_toolbox.contracts import ToolError
@@ -48,26 +47,6 @@ def test_cut_list_and_frame_handoff(service, name, frames, pts, times):
             assert frame["properties"]["actual_time_ms"] == expected
             with Image.open(root / frame["output"]["path"]) as im:
                 assert max(abs(a - b) for a, b in zip(im.getpixel((8, 8)), color)) <= 5
-
-
-def read_srt(path):
-    def ms(parts):
-        h, m, s, milli = map(int, parts)
-        return ((h * 60 + m) * 60 + s) * 1000 + milli
-
-    records = []
-    for i, block in enumerate(
-        path.read_text(encoding="utf-8").strip().split("\n\n"), 1
-    ):
-        index, line, words = block.split("\n")
-        match = re.fullmatch(
-            r"(\d{2}):(\d{2}):(\d{2}),(\d{3}) --> (\d{2}):(\d{2}):(\d{2}),(\d{3})", line
-        )
-        assert int(index) == i and match and words.strip()
-        start, end = ms(match.groups()[:4]), ms(match.groups()[4:])
-        assert end > start >= (records[-1][1] if records else 0)
-        records.append((start, end, words))
-    return records
 
 
 def test_delayed_english_subtitles(service):

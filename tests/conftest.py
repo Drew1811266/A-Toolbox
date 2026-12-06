@@ -1,5 +1,6 @@
 import asyncio
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -45,3 +46,23 @@ def require(service, name):
 def invoke(service, name, **arguments):
     require(service, name)
     return asyncio.run(service.call(name, arguments))
+
+
+def read_srt(path):
+    def ms(parts):
+        h, m, s, milli = map(int, parts)
+        return ((h * 60 + m) * 60 + s) * 1000 + milli
+
+    records = []
+    for i, block in enumerate(
+        path.read_text(encoding="utf-8").strip().split("\n\n"), 1
+    ):
+        index, line, words = block.split("\n")
+        match = re.fullmatch(
+            r"(\d{2}):(\d{2}):(\d{2}),(\d{3}) --> (\d{2}):(\d{2}):(\d{2}),(\d{3})", line
+        )
+        assert int(index) == i and match and words.strip()
+        start, end = ms(match.groups()[:4]), ms(match.groups()[4:])
+        assert end > start >= (records[-1][1] if records else 0)
+        records.append((start, end, words))
+    return records

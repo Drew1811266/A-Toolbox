@@ -83,6 +83,10 @@ class Runtime:
                     payload["context"]["matting_model"] = str(
                         self.registry.matting_model
                     )
+                if name == "text_to_speech" and row.provider.id == "media":
+                    payload["context"]["narration_model"] = str(
+                        self.registry.narration_model
+                    )
                 with ExitStack() as resources:
                     if row.provider.id == "documents":
                         # Writer creates deeply nested paths. The supervisor owns a short profile

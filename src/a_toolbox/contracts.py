@@ -37,6 +37,7 @@ class WorkerContext:
     writer_profile: str | None = None
     speech_model: str | None = None
     matting_model: str | None = None
+    narration_model: str | None = None
 
 
 @dataclass(frozen=True)

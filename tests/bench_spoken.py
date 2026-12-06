@@ -115,6 +115,8 @@ def child(args):
                     "-ng",
                     "-t",
                     "4",
+                    "--max-context",
+                    str(args.whisper_context),
                     "-ml",
                     "48",
                     "-sow",
@@ -220,6 +222,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("assets", "ffmpeg", "ffprobe", "whisper", "moonshine"):
         parser.add_argument(f"--{key}", type=Path, required=True)
+    parser.add_argument(
+        "--whisper-context",
+        type=int,
+        choices=(-1, 0),
+        default=0,
+        help="Use 0 for the current decoder or -1 to reproduce the 0.2.0 comparison.",
+    )
     parser.add_argument("--one", nargs=2, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.one:

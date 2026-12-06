@@ -17,6 +17,9 @@ from . import models
 from .config import ENGINE_NAME, Settings
 
 MATTING_EXTRA_HINT = "Install the matting extra for Pillow, NumPy and ONNX Runtime."
+NARRATION_EXTRA_HINT = (
+    "Install or repair the narration extra for the local speech synthesizer."
+)
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,95}\Z")
 EXTENSION = re.compile(r"[a-z0-9]{1,12}\Z")
 MODULE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*:[A-Za-z_]\w*\Z")
@@ -78,6 +81,10 @@ class Row:
             "state": self.state,
             "hint": self.hint,
         }
+
+
+def missing(names, hint):
+    return {name: ("Needs setup", hint) for name in names}
 
 
 def builtins():
@@ -163,6 +170,22 @@ def builtins():
             }
         },
     )
+    narration = Task(
+        "text_to_speech",
+        "Read English text aloud",
+        "Narrate up to 2,000 characters in the Heart or Michael voice.",
+        "US English text (.txt, UTF-8)",
+        "24 kHz mono PCM WAV",
+        {"txt": ["wav", "audio/wav"]},
+        {
+            "voice": {
+                "type": "string",
+                "enum": list(models.VOICES),
+                "default": models.DEFAULT_VOICE,
+                "description": "English preset voice to use for the narration.",
+            }
+        },
+    )
     doc = Task(
         "document_to_pdf",
         "Export a document to PDF",
@@ -174,7 +197,9 @@ def builtins():
     return [
         Provider("image", "a_toolbox.providers.image:run", [image, cutout]),
         Provider(
-            "media", "a_toolbox.providers.media:run", [audio, video, cuts, subtitles]
+            "media",
+            "a_toolbox.providers.media:run",
+            [audio, video, cuts, subtitles, narration],
         ),
         Provider("documents", "a_toolbox.providers.documents:run", [doc]),
     ]
@@ -255,14 +280,14 @@ def probe(executable: str, *args: str) -> str:
     return result.stdout.decode("utf-8", "replace")
 
 
-def check_handler(provider, handler=None):
+def check_handler(provider, handler=None, *, run_probe=False):
     """Import enabled handlers in the same interpreter and isolation as an export."""
     check = subprocess.run(
         [
             sys.executable,
             "-m",
             "a_toolbox.worker",
-            "--check-handler",
+            "--probe-handler" if run_probe else "--check-handler",
             handler or provider.handler,
         ],
         stdin=subprocess.DEVNULL,
@@ -362,9 +387,6 @@ class Registry:
     def _check(self, declaration: Provider, settings: Settings):
         provider = declaration.id
 
-        def missing(names, hint):
-            return {name: ("Needs setup", hint) for name in names}
-
         if provider == "image":
             if util.find_spec("PIL") is not None:
                 try:
@@ -405,99 +427,19 @@ class Registry:
             self.engines["soffice"] = exe
             self.versions["LibreOffice"] = parts[1]
         elif provider == "media":
-            for name in ("ffmpeg", "ffprobe"):
-                exe = settings.executable(name)
-                if not exe:
-                    return missing(
-                        [task.name for task in declaration.tasks],
-                        f"Install FFmpeg with ffprobe or set engines.{name}.",
-                    )
-                version = probe(exe, "-version").split()
-                if len(version) < 3 or version[:2] != [name, "version"]:
-                    return missing(
-                        [task.name for task in declaration.tasks],
-                        f"Set engines.{name} to a working {name} executable.",
-                    )
-                self.engines[name] = exe
-                self.versions[name] = version[2]
-            exe = self.engines["ffmpeg"]
-            filters = set(
-                re.findall(
-                    r"^\s*[.A-Z|]+\s+(\w+)\s",
-                    probe(exe, "-hide_banner", "-filters"),
-                    re.MULTILINE,
+            names = [
+                task.name for task in declaration.tasks if task.name != "text_to_speech"
+            ]
+            try:
+                states = self._ffmpeg_setup(settings, names)
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                failure = (
+                    "Unavailable",
+                    f"Check the media engine configuration ({type(exc).__name__}).",
                 )
-            )
-            encoders = set(
-                re.findall(
-                    r"^\s*[.A-Z]+\s+(\w+)\s",
-                    probe(exe, "-hide_banner", "-encoders"),
-                    re.MULTILINE,
-                )
-            )
-            decoders = set(
-                re.findall(
-                    r"^\s*[.A-Z]+\s+(\w+)\s",
-                    probe(exe, "-hide_banner", "-decoders"),
-                    re.MULTILINE,
-                )
-            )
-            states = {}
-            if not (
-                {"atrim", "asetpts"} <= filters
-                and "pcm_s16le" in encoders
-                and {"mp3", "mp3float"} & decoders
-            ):
-                states.update(
-                    missing(
-                        ["audio_trim"],
-                        "Use an FFmpeg build with MP3 decoding, PCM WAV encoding and audio trimming.",
-                    )
-                )
-            if not (
-                {"select", "setpts", "showinfo"} <= filters
-                and "png" in encoders
-                and "h264" in decoders
-            ):
-                states.update(
-                    missing(
-                        ["video_frame"],
-                        "Use an FFmpeg build with H.264 decoding, PNG encoding and frame selection.",
-                    )
-                )
-            if (
-                "h264" not in decoders
-                or not {
-                    "setpts",
-                    "settb",
-                    "scale",
-                    "format",
-                    "scdet",
-                    "signalstats",
-                    "metadata",
-                }
-                <= filters
-            ):
-                states.update(
-                    missing(
-                        ["video_detect_cuts"],
-                        "Use an FFmpeg build with H.264 decoding, scdet and signalstats.",
-                    )
-                )
-            if not (
-                {"aresample", "asetpts"} <= filters
-                and "pcm_s16le" in encoders
-                and "aac" in decoders
-                and {"mp3", "mp3float"} & decoders
-            ):
-                states.update(
-                    missing(
-                        ["media_generate_subtitles"],
-                        "Use FFmpeg with AAC and MP3 decoding, audio resampling and PCM WAV encoding.",
-                    )
-                )
-            elif hint := self._speech_setup(settings):
-                states.update(missing(["media_generate_subtitles"], hint))
+                states = dict.fromkeys(names, failure)
+            if hint := self._narration_setup(declaration, settings):
+                states.update(missing(["text_to_speech"], hint))
             return states
         else:
             tasks = [task.name for task in declaration.tasks]
@@ -507,6 +449,127 @@ class Registry:
                     return missing(tasks, f"Install {engine} or set engines.{engine}.")
                 self.engines[engine] = executable
         return {}
+
+    def _ffmpeg_setup(self, settings, names):
+        for name in ("ffmpeg", "ffprobe"):
+            exe = settings.executable(name)
+            if not exe:
+                return missing(
+                    names,
+                    f"Install FFmpeg with ffprobe or set engines.{name}.",
+                )
+            version = probe(exe, "-version").split()
+            if len(version) < 3 or version[:2] != [name, "version"]:
+                return missing(
+                    names,
+                    f"Set engines.{name} to a working {name} executable.",
+                )
+            self.engines[name] = exe
+            self.versions[name] = version[2]
+        exe = self.engines["ffmpeg"]
+        filters = set(
+            re.findall(
+                r"^\s*[.A-Z|]+\s+(\w+)\s",
+                probe(exe, "-hide_banner", "-filters"),
+                re.MULTILINE,
+            )
+        )
+        encoders = set(
+            re.findall(
+                r"^\s*[.A-Z]+\s+(\w+)\s",
+                probe(exe, "-hide_banner", "-encoders"),
+                re.MULTILINE,
+            )
+        )
+        decoders = set(
+            re.findall(
+                r"^\s*[.A-Z]+\s+(\w+)\s",
+                probe(exe, "-hide_banner", "-decoders"),
+                re.MULTILINE,
+            )
+        )
+        states = {}
+        if not (
+            {"atrim", "asetpts"} <= filters
+            and "pcm_s16le" in encoders
+            and {"mp3", "mp3float"} & decoders
+        ):
+            states.update(
+                missing(
+                    ["audio_trim"],
+                    "Use an FFmpeg build with MP3 decoding, PCM WAV encoding and audio trimming.",
+                )
+            )
+        if not (
+            {"select", "setpts", "showinfo"} <= filters
+            and "png" in encoders
+            and "h264" in decoders
+        ):
+            states.update(
+                missing(
+                    ["video_frame"],
+                    "Use an FFmpeg build with H.264 decoding, PNG encoding and frame selection.",
+                )
+            )
+        if (
+            "h264" not in decoders
+            or not {
+                "setpts",
+                "settb",
+                "scale",
+                "format",
+                "scdet",
+                "signalstats",
+                "metadata",
+            }
+            <= filters
+        ):
+            states.update(
+                missing(
+                    ["video_detect_cuts"],
+                    "Use an FFmpeg build with H.264 decoding, scdet and signalstats.",
+                )
+            )
+        if not (
+            {"aresample", "asetpts"} <= filters
+            and "pcm_s16le" in encoders
+            and "aac" in decoders
+            and {"mp3", "mp3float"} & decoders
+        ):
+            states.update(
+                missing(
+                    ["media_generate_subtitles"],
+                    "Use FFmpeg with AAC and MP3 decoding, audio resampling and PCM WAV encoding.",
+                )
+            )
+        elif hint := self._speech_setup(settings):
+            states.update(missing(["media_generate_subtitles"], hint))
+        return states
+
+    def _narration_setup(self, declaration, settings):
+        try:
+            if not all(
+                util.find_spec(module)
+                for module in ("numpy", "onnxruntime", "espeakng_loader", "phonemizer")
+            ):
+                return NARRATION_EXTRA_HINT
+            version = metadata.version("onnxruntime")
+            pack = models.PACKS[models.NARRATION_MODEL]
+            path = settings.model_directory / pack.filename
+            if not models.verified(path, pack):
+                return f"Install verified voices with a-toolbox models install {models.NARRATION_MODEL}."
+            if check_handler(
+                declaration,
+                "a_toolbox.providers.narration:check_runtime",
+                run_probe=True,
+            ):
+                return NARRATION_EXTRA_HINT
+        except (OSError, ImportError, subprocess.SubprocessError):
+            return NARRATION_EXTRA_HINT
+        self.narration_model = path
+        self.versions["ONNX Runtime"] = version
+        self.versions["narration_model"] = models.NARRATION_MODEL
+        return None
 
     def _matting_setup(self, declaration, settings):
         try:
@@ -543,6 +606,7 @@ class Registry:
             for flag in (
                 "--output-json",
                 "--output-file",
+                "--max-context",
                 "--max-len",
                 "--split-on-word",
                 "--suppress-nst",

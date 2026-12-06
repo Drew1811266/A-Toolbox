@@ -7,6 +7,7 @@ A-Toolbox lets an AI agent transform files in one local workspace. The agent cal
 | `image_resize(path, max_edge_px)` | Still JPEG or PNG | The same format, fitted to the longest edge. Applies EXIF orientation, keeps transparency and avoids enlarging a small image. |
 | `image_remove_background(path)` | Portrait or single-product photo in JPEG or PNG | A same-size transparent PNG with soft edges, ready to resize or composite. |
 | `audio_trim(path, start_ms, end_ms)` | Mono or stereo PCM WAV or MP3 | A 16-bit PCM WAV at the decoded sample rate. The start is inclusive and the end is exclusive. |
+| `text_to_speech(path, voice="heart")` | UTF-8 English text file, up to 2,000 characters | A 24 kHz, mono, 16-bit PCM WAV. Choose the Heart or Michael preset and pass the returned file to trimming or subtitles. |
 | `video_frame(path, time_ms)` | H.264 video in MP4 | A PNG of the first displayed frame at or after the requested offset from the first frame. Returns its actual timestamp. |
 | `video_detect_cuts(path)` | H.264 video in MP4 | A JSON list of hard cuts. Each entry gives the first frame of the incoming shot and a timestamp you can pass to `video_frame`. An uninterrupted shot produces an empty list. |
 | `media_generate_subtitles(path, language="en")` | English speech in PCM WAV, MP3, or H.264 MP4 with AAC or MP3 audio | An editable UTF-8 SRT with cues on the source playback timeline. Uses the first compatible audio track and accepts up to three minutes of decoded audio. |
@@ -23,15 +24,29 @@ uv run --no-sync a-toolbox tasks
 
 The second command checks the installation and opens a local HTML file in your default browser. Each row gives the input, output and current availability. Run it again after changing the installation. Use `tasks --no-open` to print the path or `status` to print the same registry as JSON. The catalog works offline and with an empty asset folder.
 
-Pillow supplies image resizing. Audio and video need matching local FFmpeg and ffprobe executables with the listed codecs. Document export needs LibreOffice Writer as well as the Python documents extra. You can start with just `uv sync --locked --extra image` and add engines later. See the tested builds in the [compatibility record](docs/evaluation/compatibility.md). [FFmpeg downloads](https://ffmpeg.org/download.html) · [LibreOffice downloads](https://www.libreoffice.org/download/download-libreoffice/)
+Pillow supplies image resizing. Trimming, frame extraction, cut detection and subtitling need matching local FFmpeg and ffprobe executables with the listed codecs. Narration uses its own local CPU runtime. Document export needs LibreOffice Writer and the Python documents extra. You can start with just `uv sync --locked --extra image` and add engines later. [Compatibility record](docs/evaluation/compatibility.md) · [FFmpeg downloads](https://ffmpeg.org/download.html) · [LibreOffice downloads](https://www.libreoffice.org/download/download-libreoffice/)
 
 ## Use the tools from Codex
 
-Open this repository as a trusted project in your existing Codex app. The project configuration starts `uv run --no-sync a-toolbox serve` over stdio. Start a project chat after setup so the host discovers the server. [Project MCP configuration](.codex/config.toml) · [Codex MCP setup](https://developers.openai.com/codex/mcp/)
+Open this repository as a trusted project in your existing Codex app. The project configuration starts the toolbox server over stdio with `uv run --no-sync python -m a_toolbox serve`. This lets Windows update the package's console launcher while Codex is open. Start a project chat after setup so the host discovers the server. [Project MCP configuration](.codex/config.toml) · [Codex MCP setup](https://developers.openai.com/codex/mcp/)
 
 Try asking, “Take the frame at 12 seconds from `tests/fixtures/assets/numbered.mp4`, then resize that frame to 640 pixels on its longest edge. Give me the final path.” The first call returns an `output.path` like `exports/<job-id>/numbered.png`. The agent supplies that exact string as `path` to `image_resize`. The fixture produces a 640 × 360 PNG of frame 300.
 
 Other local MCP hosts can launch `a-toolbox serve --workspace /absolute/path/to/assets`. Launch from the configured project directory or pass an absolute `--config` path. Install with `python -m pip install -e ".[image,documents]"` if using a Python virtual environment directly. `toolbox_status` is always available. MCP advertises the export tools that are ready at server startup.
+
+## Read a script aloud
+
+Install the narration extra and its 93.4 MB two-voice pack once. The server reads the local script and runs synthesis on CPU. An agent call works offline and each result includes the preset, model revision, sample count and duration.
+
+```sh
+uv sync --locked --inexact --extra narration
+uv run --no-sync a-toolbox models install kokoro-en-v1-q8
+uv run --no-sync a-toolbox tasks
+```
+
+For offline setup, append `--from-file /path/to/kokoro-en-v1-q8.zip` to import a pack copied from another installation. You can also pass a directory containing the pinned tokenizer, graph and two voice files in their original subdirectories. Both routes check the complete pack's SHA-256. Reconnect the project's MCP server for the updated tool list. [Pinned files](src/a_toolbox/models.py) · [Voice and engine comparison](docs/evaluation/narration.md)
+
+Try asking, “Read `tests/fixtures/narration/notice.txt` in Michael's voice, then give me the WAV and an SRT for it.” The agent calls `text_to_speech` with `voice="michael"`, then passes `output.path` to `media_generate_subtitles`. Omit `voice` for Heart. Both presets read US English and support common times, prices and abbreviations.
 
 ## Remove a photo background
 
@@ -96,11 +111,11 @@ On a call, the worker passes the operation, source snapshot, output path, valida
 ## Run the checks
 
 ```sh
-uv sync --locked --extra test --extra matting
+uv sync --locked --extra test --extra matting --extra narration
 uv run --no-sync python -m pytest -q
 uv run --no-sync python tests/acceptance.py
 ```
 
-The regular suite skips engine-dependent checks when the corresponding task is unavailable. Set `ATOOLBOX_REQUIRE_ALL=1` to require all seven tasks, including the installed speech and image models. The acceptance script uses the project's actual MCP launch command and writes verified examples into this workspace's `exports/`. Installing Poppler's `pdftoppm` enables the page-layout comparison in the document tests. [Engine evaluation](docs/evaluation/engine-fit.md) · [Compatibility and outstanding qualification](docs/evaluation/compatibility.md)
+The regular suite skips engine-dependent checks when the corresponding task is unavailable. Set `ATOOLBOX_REQUIRE_ALL=1` to require all eight tasks, including the speech recognition, narration and image models. The acceptance script uses the project's MCP launch command and writes verified examples into this workspace's `exports/`. Installing Poppler's `pdftoppm` enables the page-layout comparison in the document tests. [Engine evaluation](docs/evaluation/engine-fit.md) · [Compatibility and outstanding qualification](docs/evaluation/compatibility.md)
 
 Original code, documentation and fixtures are licensed under Apache-2.0. [License](LICENSE) · [Third-party components](THIRD_PARTY.md)

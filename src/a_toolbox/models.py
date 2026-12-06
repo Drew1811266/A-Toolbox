@@ -3,10 +3,12 @@
 import hashlib
 import os
 import re
+import shutil
 import ssl
 import tempfile
 import urllib.error
 import urllib.request
+import zipfile
 from dataclasses import dataclass
 from http.client import IncompleteRead
 from pathlib import Path
@@ -27,6 +29,14 @@ class Weights:
         return f"https://huggingface.co/{self.repository}/resolve/{self.revision}/{self.filename}"
 
 
+@dataclass(frozen=True)
+class Bundle:
+    filename: str
+    size: int
+    sha256: str
+    files: tuple[Weights, ...]
+
+
 SPEECH_PACKS = {
     "whisper-base-q5_1": Weights(
         "ggml-base-q5_1.bin",
@@ -41,6 +51,10 @@ SPEECH_PACKS = {
 }
 DEFAULT = "whisper-base-q5_1"
 MATTING_MODEL = "birefnet-lite-matting-768"
+NARRATION_MODEL = "kokoro-en-v1-q8"
+NARRATION_REVISION = "1939ad2a8e416c0acfeecc08a694d14ef25f2231"
+VOICES = {"heart": "voices/af_heart.bin", "michael": "voices/am_michael.bin"}
+DEFAULT_VOICE = "heart"
 PACKS = {
     **SPEECH_PACKS,
     MATTING_MODEL: Weights(
@@ -49,6 +63,42 @@ PACKS = {
         "5cd18865d2b548c41f2202b889af4240490cce72c63439691c66252fcad01176",
         "FixedSeed/lattice-vision",
         "05b78163725b64f55203468f26117cffd2d0de0b",
+    ),
+    NARRATION_MODEL: Bundle(
+        "kokoro-en-v1-q8.zip",
+        93_409_577,
+        "dc10d884d837fb84df4963bf13d87c86a43a65e2b976902da5595f2d05265911",
+        tuple(
+            Weights(
+                path,
+                size,
+                digest,
+                "onnx-community/Kokoro-82M-v1.0-ONNX",
+                NARRATION_REVISION,
+            )
+            for path, size, digest in (
+                (
+                    "onnx/model_quantized.onnx",
+                    92_361_116,
+                    "fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478",
+                ),
+                (
+                    "tokenizer.json",
+                    3497,
+                    "77a02c8e164413299b4b4c403b14f8e0e1c1b727db4d46a09d6327b861060a34",
+                ),
+                (
+                    VOICES["heart"],
+                    522_240,
+                    "d583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b",
+                ),
+                (
+                    VOICES["michael"],
+                    522_240,
+                    "1d1f21dd8da39c30705cd4c75d039d265e9bc4a2a93ed09bc9e1b1225eb95ba1",
+                ),
+            )
+        ),
     ),
 }
 
@@ -65,13 +115,17 @@ def default_directory():
     )
 
 
+def matches_file(stream, pack):
+    return (
+        os.fstat(stream.fileno()).st_size == pack.size
+        and hashlib.file_digest(stream, "sha256").hexdigest() == pack.sha256
+    )
+
+
 def verified(path, pack):
     try:
         with path.open("rb") as stream:
-            return (
-                os.fstat(stream.fileno()).st_size == pack.size
-                and hashlib.file_digest(stream, "sha256").hexdigest() == pack.sha256
-            )
+            return matches_file(stream, pack)
     except OSError:
         return False
 
@@ -149,6 +203,33 @@ def download(pack, writer):
     )
 
 
+def write_bundle(pack, writer, source):
+    # Fixed ZIP metadata makes downloads and directory imports identical on every OS.
+    with zipfile.ZipFile(writer, "w") as archive:
+        for member in pack.files:
+            with tempfile.TemporaryFile() as data:
+                if source is None:
+                    download(member, data)
+                else:
+                    with (source / member.filename).open("rb") as reader:
+                        copy_bounded(reader, data, member.size)
+                size = data.tell()
+                data.seek(0)
+                if (
+                    size != member.size
+                    or hashlib.file_digest(data, "sha256").hexdigest() != member.sha256
+                ):
+                    raise ValueError(
+                        f"The size or SHA-256 does not match {member.filename}."
+                    )
+                info = zipfile.ZipInfo(member.filename)
+                info.create_system = 3
+                info.external_attr = 0o100644 << 16
+                data.seek(0)
+                with archive.open(info, "w") as entry:
+                    shutil.copyfileobj(data, entry, 1024 * 1024)
+
+
 def install(name, directory, source=None):
     pack = PACKS[name]
     directory.mkdir(parents=True, exist_ok=True)
@@ -162,7 +243,9 @@ def install(name, directory, source=None):
             dir=directory, prefix=".install-", delete=False
         ) as writer:
             temp = Path(writer.name)
-            if source is None:
+            if isinstance(pack, Bundle) and (source is None or source.is_dir()):
+                write_bundle(pack, writer, source)
+            elif source is None:
                 download(pack, writer)
             else:
                 with source.open("rb") as reader:

@@ -1,5 +1,13 @@
 # Local compatibility record
 
+## 0.4.0 English narration
+
+On 6 December 2026, the configured project MCP server listed eight ready exports and `toolbox_status`. Fourteen offline calls exercised all eight tasks. Heart rendered the 23-word notice in 1.80 s on the reference Windows CPU. Its 409,244-byte WAV contained 204,600 mono, 16-bit samples at 24 kHz (8.525 s). Passing the returned path to `audio_trim` produced exactly 36,000 samples for the first 1.5 s. The subtitle tool in the running Codex chat recovered the original words in four timed cues. A separate project connection rendered the same notice with Michael in 2.40 s, producing 228,600 samples (9.525 s). [Acceptance client](../../tests/acceptance.py) · [Original notice](../../tests/fixtures/narration/notice.txt)
+
+The offline wheel installation showed the runtime setup hint on core-only installation, then the model install command once the narration extra was present. After importing the pack, the wheel exposed and ran narration with both FFmpeg binaries unavailable. Both voices reproduced their benchmark notice WAVs byte for byte. Online download, import from the upstream file layout, and import of a portable ZIP all produced the same 93,409,577-byte pack with SHA-256 `dc10d884d837fb84df4963bf13d87c86a43a65e2b976902da5595f2d05265911`. [Installation checks](../../tests/test_models.py) · [Model comparison](narration.md)
+
+All 80 tests passed on both CPython 3.11.16 and 3.13.15 on Windows x64 with every export required. Chrome displayed eight ready rows at 1280 and 360 CSS pixels, with four column headers, eight row headers, zero horizontal overflow and zero remote requests or JavaScript errors. The existing chat’s connection had negotiated the previous seven export tools at startup. A fresh connection using the same project discovered all eight. Linux, macOS and listener-rated voice quality remain unqualified. [Catalog checks](../../tests/test_catalog.py) · [Repeated-speech timing](spoken-video.md)
+
 ## 0.3.0 background removal
 
 On 5 December 2026, all 66 tests passed with all seven export tasks required on Windows x64 under CPython 3.11.16 and 3.13.15. The project MCP acceptance client ran the stdio command configured in the existing Codex project. Eleven calls exercised all seven tasks with installed weights, uv offline and unreachable HTTP and HTTPS proxies. The 640 × 512 product cutout took 3.24 s, and the 320 × 256 resize took 0.14 s. Both outputs preserved the opening in the mug handle. The source retained its SHA-256. [Acceptance client](../../tests/acceptance.py) · [Model comparison and limits](matting.md)

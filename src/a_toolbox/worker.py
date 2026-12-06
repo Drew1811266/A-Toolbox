@@ -184,9 +184,11 @@ async def supervise(payload, folder, timeout, max_output):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "--check-handler":
+    if len(sys.argv) == 3 and sys.argv[1] in ("--check-handler", "--probe-handler"):
         try:
-            load_handler(sys.argv[2])
+            handler = load_handler(sys.argv[2])
+            if sys.argv[1] == "--probe-handler":
+                handler()
         except ImportError:
             raise SystemExit(2) from None
         raise SystemExit(0)

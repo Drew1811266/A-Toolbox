@@ -1,0 +1,8 @@
+[
+  {"id":"notice","source":"notice.txt"},
+  {"id":"names","text":"Maya Chen and Oliver Bennett met near Cedar Square on Tuesday morning."},
+  {"id":"numbers","text":"Room 24 opens at 9:15. Bring 3 maps and $12.50 for lunch.","spoken":"Room twenty four opens at nine fifteen. Bring three maps and twelve dollars and fifty cents for lunch."},
+  {"id":"punctuation","text":"Wait—are we recording? Yes, we are. Read the first line slowly; then pause."},
+  {"id":"abbreviations","text":"Dr. Patel sent the PDF to the studio. Save the WAV file before you close the window.","spoken":"Doctor Patel sent the P D F to the studio. Save the wave file before you close the window."},
+  {"id":"long","text":"At the far end of the old station, a volunteer unfolded a large paper map and traced the route that wound past the library, crossed the river at the stone bridge, and finally reached the small theater where the evening performance would begin. She asked the group to leave a little space between the chairs so that everyone could see the stage. Before the lights went down, the director thanked the crew and asked the audience to listen for the sound of rain."}
+]

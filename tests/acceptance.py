@@ -165,6 +165,32 @@ async def main():
             with Image.open(ROOT / smaller["output"]["path"]) as im:
                 assert im.size == (320, 256) and im.getpixel((236, 115))[3] < 16
             assert hashlib.sha256((ROOT / mug).read_bytes()).digest() == mug_hash
+        if available("text_to_speech"):
+            script = "tests/fixtures/narration/notice.txt"
+            original = (ROOT / script).read_bytes()
+            narration = await call("text_to_speech", path=script)
+            props = narration["properties"]
+            assert props["voice"] == "heart" and props["language"] == "en"
+            wav_path = narration["output"]["path"]
+            with wave.open(str(ROOT / wav_path)) as wav:
+                assert wav.getparams()[:3] == (1, 2, 24000)
+                assert props["samples_per_channel"] == wav.getnframes()
+                assert 5000 < props["duration_ms"] == wav.getnframes() / 24 < 17000
+            trimmed = await call("audio_trim", path=wav_path, start_ms=0, end_ms=1500)
+            with wave.open(str(ROOT / trimmed["output"]["path"])) as wav:
+                assert (wav.getnframes(), wav.getframerate()) == (36000, 24000)
+            if "media_generate_subtitles" in tools:
+                captions = await call("media_generate_subtitles", path=wav_path)
+                transcript = (
+                    (ROOT / captions["output"]["path"])
+                    .read_text(encoding="utf-8")
+                    .lower()
+                )
+                assert (
+                    "export is ready" in transcript
+                    and "workspace" in transcript.replace(" ", "")
+                )
+            assert (ROOT / script).read_bytes() == original
         assert before_spoken == hashlib.sha256((ROOT / spoken).read_bytes()).digest()
         check_sources()
 

@@ -2,6 +2,12 @@
 
 Decision recorded 5 December 2026 for the 0.2.0 development build. Use FFmpeg 9.1 for abrupt cuts and whisper.cpp 1.9.6 with Whisper Base Q5_1 for short English subtitles. Both tools run in the existing local media worker. The agent supplies a workspace path. Only the operator can select an executable or install weights.
 
+## Repeated speech in 0.4.0
+
+The narration handoff exposed a decoder error on repeated speech. The subtitle worker now passes `--max-context 0` so it decodes each audio window without carrying text from the previous window. With Base Q5_1, a 51.675-second script containing the same 83-word paragraph twice followed by a five-word ending went from 101 word edits out of 171 to zero. The final cue moved from 25.56 s to 49.72 s, in agreement with an independent small.en recognizer. Tiny Q5_1 went from three edits to two. Disabling temperature fallback alone left the original Base error in place. Greedy decoding retained one word error. [Narration regression](../../tests/test_narration.py) · [Upstream CLI option](https://github.com/ggml-org/whisper.cpp/blob/v1.9.6/examples/cli/cli.cpp)
+
+The same decoder comparison on the three original speech recordings gave 3/88 edits for Base and 4/88 for Tiny with either setting. Joining the recordings with half-second pauses tested a speaker change across a window boundary and gave 3/88 for each model with either setting. The 0.2.0 measurements below used the original decoder default. Pass `--whisper-context -1` to reproduce them. [Benchmark harness](../../tests/bench_spoken.py)
+
 ## Hard-cut detection
 
 Three H.264 clips contain four labeled cuts, one single-frame flash, moving shapes and a variable-frame-rate timeline with a nonzero origin. All four true positives below landed on the exact incoming frame. The independent frame export recovered the expected picture at 667.333333 ms and 1501.5 ms on the variable-rate clip. [Fixtures and labels](../../tests/fixtures/spoken/README.md)
