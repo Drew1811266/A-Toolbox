@@ -1,4 +1,4 @@
-include .codex/config.toml uv.lock
+include .codex/config.toml AGENTS.md uv.lock
 include tests/fixtures/narration/notice.txt
 include tests/catalog_interactions.js
 recursive-include tests *.py *.json *.jpg *.png *.wav *.mp3 *.mp4 *.docx *.odt *.md

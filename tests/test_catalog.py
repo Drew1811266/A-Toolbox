@@ -29,17 +29,22 @@ def test_catalog_matches_registry(settings):
         html = render(registry)
         rows = Rows()
         rows.feed(html)
-        assert set(rows.items) == {
-            task.name for provider in builtins() for task in provider.tasks
-        }
+        assert rows.items == {row.task.name: row.state for row in registry.rows}
         assert {
+            task.name for provider in builtins() for task in provider.tasks
+        } <= rows.items.keys()
+        assert {
+            "image_convert",
             "image_resize",
             "image_remove_background",
+            "audio_convert",
             "audio_trim",
+            "video_convert",
             "video_frame",
             "video_detect_cuts",
             "media_generate_subtitles",
             "text_to_speech",
+            "document_convert",
             "document_to_pdf",
         } <= set(rows.items)
         assert {name for name, state in rows.items.items() if state == "Ready"} == set(

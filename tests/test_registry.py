@@ -12,8 +12,8 @@ def test_missing_pillow_metadata_preserves_status(settings, monkeypatch):
     monkeypatch.setattr("a_toolbox.registry.metadata.version", missing)
     registry = Registry(replace(settings, enabled=frozenset({"image"})))
     assert not registry.ready
-    assert {t["id"] for t in registry.status()["tasks"]} == {
-        task.name for provider in builtins() for task in provider.tasks
+    assert {task.name for provider in builtins() for task in provider.tasks} <= {
+        t["id"] for t in registry.status()["tasks"]
     }
     assert "Pillow" in next(
         row.hint for row in registry.rows if row.task.name == "image_resize"

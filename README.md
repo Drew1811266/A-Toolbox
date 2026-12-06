@@ -4,16 +4,20 @@ A-Toolbox lets an AI agent transform files in one local workspace. The agent cal
 
 | Task | Input | Result |
 | --- | --- | --- |
+| `image_convert(path, target_format, background?)` | Still 8-bit JPEG or PNG | JPEG ↔ PNG at the displayed dimensions. JPEG uses quality 90 and 4:4:4 color sampling. Supply a `#RRGGBB` background when the PNG contains transparent pixels. |
 | `image_resize(path, max_edge_px)` | Still JPEG or PNG | The same format, fitted to the longest edge. Applies EXIF orientation, keeps transparency and avoids enlarging a small image. |
 | `image_remove_background(path)` | Portrait or single-product photo in JPEG or PNG | A same-size transparent PNG with soft edges, ready to resize or composite. |
+| `audio_convert(path, target_format)` | Mono or stereo 16-bit PCM WAV or FLAC | WAV ↔ FLAC at the original rate, with identical decoded samples and channel order. |
 | `audio_trim(path, start_ms, end_ms)` | Mono or stereo PCM WAV or MP3 | A 16-bit PCM WAV at the decoded sample rate. The start is inclusive and the end is exclusive. |
 | `text_to_speech(path, voice="heart")` | UTF-8 English text file, up to 2,000 characters | A 24 kHz, mono, 16-bit PCM WAV. Choose the Heart or Michael preset and pass the returned file to trimming or subtitles. |
+| `video_convert(path, target_format)` | Self-contained, nonfragmented MP4 or MOV with one SDR H.264 video stream and optional AAC audio | MP4 ↔ MOV by stream copy. The encoded picture and sound retain their timing. Extra tracks or unsupported playback metadata produce an error. |
 | `video_frame(path, time_ms)` | H.264 video in MP4 | A PNG of the first displayed frame at or after the requested offset from the first frame. Returns its actual timestamp. |
 | `video_detect_cuts(path)` | H.264 video in MP4 | A JSON list of hard cuts. Each entry gives the first frame of the incoming shot and a timestamp you can pass to `video_frame`. An uninterrupted shot produces an empty list. |
 | `media_generate_subtitles(path, language="en")` | English speech in PCM WAV, MP3, or H.264 MP4 with AAC or MP3 audio | An editable UTF-8 SRT with cues on the source playback timeline. Uses the first compatible audio track and accepts up to three minutes of decoded audio. |
+| `document_convert(path, target_format)` | Self-contained Writer DOCX or ODT | DOCX ↔ ODT as an editable document. Supports paragraphs, simple tables, embedded PNG/JPEG pictures and explicit page breaks. Accept or reject tracked edits and convert fields to plain text first. |
 | `document_to_pdf(path)` | Self-contained DOCX or ODT | A PDF rendered by local LibreOffice Writer, with a verified page count. Pagination depends on installed fonts. |
 
-General format conversion is in planning. The first milestone covers JPEG ↔ PNG, WAV ↔ FLAC, MP4 ↔ MOV and DOCX ↔ ODT. The roadmap also identifies which additional formats need distinct codec, transparency, or document-fidelity checks. [Engine comparison and local results](docs/evaluation/format-conversion.md) · [Integration plan](docs/superpowers/plans/2026-12-06-format-conversion.md)
+For a conversion, set `target_format` to the lowercase destination, such as `jpeg`, `mov` or `odt`. Both `.jpg` and `.jpeg` are accepted as JPEG input. For example, `image_convert` with `{"path":"art/logo.png","target_format":"jpeg","background":"#ffffff"}` returns a `.jpg` with a white background. To keep an editable copy of a document and make a PDF, call `document_convert` with `{"path":"drafts/brief.docx","target_format":"odt"}`, then pass its `output.path` to `document_to_pdf`. [Qualified formats and platforms](docs/evaluation/format-conversion-release.md) · [Roadmap for additional formats](docs/superpowers/plans/2026-12-06-format-conversion.md#broader-coverage-by-asset-type)
 
 ## Open the task catalog
 
@@ -26,9 +30,16 @@ uv run --no-sync a-toolbox tasks
 
 The second command checks this installation and opens the **Task library** in your browser. Choose an input file type, filter by availability, or search by task, format or MCP tool name. For example, search for `interview.mp4` to see the tasks that accept that file type. Search for `PNG` to include tasks that produce PNGs as well.
 
-Expand a task to see its exact tool name, plug-in, and required and optional parameters. Setup instructions appear beside tasks that need them. The page works offline, including with an empty asset folder. Rerun `tasks` after installing a plug-in or model to refresh the snapshot. Use `tasks --no-open` to print its path or `status` to print the registry as JSON. [Open an example library](docs/design/supported-tasks.html)
+Expand a task to see its exact tool name, plug-in, and parameters. Each conversion direction shows its readiness, input restrictions and expected losses. A filename search narrows the list to targets for that input. Setup instructions appear beside directions that need them. The page works offline, including with an empty asset folder. Rerun `tasks` after installing a plug-in or model to refresh the snapshot. Use `tasks --no-open` to print its path or `status` to print the registry as JSON. [Open an example library](docs/design/supported-tasks.html)
 
-Pillow supplies image resizing. Trimming, frame extraction, cut detection and subtitling need matching local FFmpeg and ffprobe executables with the listed codecs. Narration uses its own local CPU runtime. Document export needs LibreOffice Writer and the Python documents extra. You can start with just `uv sync --locked --extra image` and add engines later. [Compatibility record](docs/evaluation/compatibility.md) · [FFmpeg downloads](https://ffmpeg.org/download.html) · [LibreOffice downloads](https://www.libreoffice.org/download/download-libreoffice/)
+Pillow supplies image resizing and conversion. Audio and video processing need matching local FFmpeg and ffprobe executables with the listed codecs. Narration uses its own local CPU runtime. Document export needs LibreOffice Writer and the Python documents extra. You can start with just `uv sync --locked --extra image` and add engines later. [Compatibility record](docs/evaluation/compatibility.md) · [FFmpeg downloads](https://ffmpeg.org/download.html) · [LibreOffice downloads](https://www.libreoffice.org/download/download-libreoffice/)
+
+For a downloaded release wheel, activate a Python virtual environment and run these commands from the wheel’s directory. The catalog opens for the selected asset workspace. An offline installation can add `--no-index --find-links /path/to/wheelhouse` to the install command when the dependency wheels are available locally.
+
+```sh
+python -m pip install "./a_toolbox-0.4.1-py3-none-any.whl[image,documents]"
+python -m a_toolbox tasks --workspace /path/to/assets
+```
 
 ### Choose the display language
 
@@ -124,8 +135,9 @@ On a call, the worker passes the operation, source snapshot, output path, valida
 uv sync --locked --extra test --extra matting --extra narration
 uv run --no-sync python -m pytest -q
 uv run --no-sync python tests/acceptance.py
+uv run --no-sync python tests/acceptance_conversions.py --repeats 2 --near-limits
 ```
 
-The regular suite skips engine-dependent checks when the corresponding task is unavailable. Set `ATOOLBOX_REQUIRE_ALL=1` to require all eight tasks, including the speech recognition, narration and image models. The acceptance script uses the project's MCP launch command and writes verified examples into this workspace's `exports/`. Installing Poppler's `pdftoppm` enables the page-layout comparison in the document tests. [Engine evaluation](docs/evaluation/engine-fit.md) · [Compatibility and outstanding qualification](docs/evaluation/compatibility.md)
+The regular suite skips engine-dependent checks when the corresponding task is unavailable. Set `ATOOLBOX_REQUIRE_ALL=1` to require all twelve built-in tasks, including the speech recognition, narration and image models. `tests/acceptance.py` uses the project's MCP launch command and writes verified examples into this workspace's `exports/`. The conversion check uses the same launch command in a temporary workspace. It exercises each direction, chains the output into another tool and checks the source hashes. Add `--installed --with-v1` to qualify an installed wheel alongside the separately installed text-stats example. Installing Poppler's `pdftoppm` enables the page-layout comparison in the document tests. [Engine evaluation](docs/evaluation/engine-fit.md) · [Compatibility record](docs/evaluation/compatibility.md)
 
 Original code, documentation and fixtures are licensed under Apache-2.0. [License](LICENSE) · [Third-party components](THIRD_PARTY.md)

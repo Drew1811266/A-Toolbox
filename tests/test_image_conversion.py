@@ -1,11 +1,10 @@
-import asyncio
 import hashlib
 import struct
 import zlib
 from dataclasses import replace
 
 import pytest
-from conftest import require
+from conftest import invoke, require
 from PIL import (
     ExifTags,
     Image,
@@ -27,11 +26,7 @@ def require_image_conversion(service):
 
 
 def convert(service, path, target, **options):
-    return asyncio.run(
-        service.call(
-            "image_convert", {"path": path, "target_format": target, **options}
-        )
-    )
+    return invoke(service, "image_convert", path=path, target_format=target, **options)
 
 
 def digest(path):

@@ -1,10 +1,10 @@
 # File format conversion for local agents
 
-**Proposed integration plan · 6 December 2026.** Give an agent a workspace file and an explicit destination format. Return a verified local file it can pass to the next tool. The first milestone adds eight directed conversions across four asset types. Today the library already offers `document_to_pdf` for DOCX and ODT. The new tool names below are proposed. [Engine comparison and fixture results](../../evaluation/format-conversion.md)
+**Integration plan · 6 December 2026.** Give an agent a workspace file and an explicit destination format. Return a verified local file it can pass to the next tool. The first milestone defines eight directed conversions across four asset types alongside the existing `document_to_pdf` export. The release qualification records the checks, measured results and tested platforms. [Release qualification](../../evaluation/format-conversion-release.md) · [Engine comparison and fixture results](../../evaluation/format-conversion.md)
 
 ## First milestone
 
-| Proposed agent tool | Initial directions | What the agent can rely on |
+| Agent tool | Initial directions | What the agent can rely on |
 | --- | --- | --- |
 | `image_convert` | JPEG → PNG and PNG → JPEG | One still image, same displayed dimensions. Normalize EXIF orientation exactly once. PNG preserves the decoded pixels in the supported color space. JPEG uses a documented lossy profile. An image with transparency requires an explicit background color for JPEG. |
 | `audio_convert` | WAV → FLAC and FLAC → WAV | Start with mono/stereo, signed 16-bit PCM content at the original sample rate. FLAC and restored PCM must yield identical samples, channel order and sample count. Reject inputs outside the qualified bit depth, even when their suffix matches. |
@@ -29,7 +29,7 @@ Both return the existing result envelope. For a successful image conversion, `ou
 
 ## One source of truth for each direction
 
-Today a provider declares `Task.formats` as an input extension mapped to one output extension and MIME type. The runtime uses that mapping to name the staged file before starting a worker. MCP lists ready tasks, and the HTML catalog currently indexes the union of their input and output extensions. A catalog-only change would let an agent request combinations the runtime cannot produce. [Registry](../../../src/a_toolbox/registry.py) · [Runtime](../../../src/a_toolbox/runtime.py) · [MCP discovery](../../../src/a_toolbox/server.py) · [Catalog](../../../src/a_toolbox/catalog.py)
+Before this milestone, each `Task.formats` entry mapped an input extension to one output extension and MIME type. The runtime used that mapping to name the staged file. The HTML catalog indexed the union of input and output extensions. Supporting multiple destinations requires the registry, runtime, MCP and catalog to agree on each available direction. [Registry](../../../src/a_toolbox/registry.py) · [Runtime](../../../src/a_toolbox/runtime.py) · [MCP discovery](../../../src/a_toolbox/server.py) · [Catalog](../../../src/a_toolbox/catalog.py)
 
 1. **Declare each directed route.** Give it a canonical input and output format, accepted suffixes, output suffix and MIME, provider, fixed profile, required engine capabilities, known input restrictions and expected losses. Key it by operation, input and target. Reject conflicting definitions at registration. Keep ordinary tasks such as resize and cut detection on their existing contracts.
 2. **Resolve readiness per route.** At discovery, probe the installed build for the required readers and writers. For media, query demuxers, muxers, decoders and any encoders a profile needs. A remux can work without a video encoder. For Writer, exercise the named filters on a small disposable fixture when qualifying an installation. Cache native capability checks by executable identity and build. Reprobe on server restart or catalog refresh. Inventory describes the installation. Content inspection determines whether a particular file qualifies.

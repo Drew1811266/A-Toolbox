@@ -208,7 +208,7 @@ def conversion_task(name: str) -> Task:
                     target,
                     mime,
                     "h264-aac-copy",
-                    "One H.264 video stream and optional AAC audio. Extra tracks and chapters are unsupported.",
+                    "One SDR H.264 video stream and optional AAC audio. Use a self-contained, nonfragmented movie without extra tracks or chapters.",
                     "Encoded packets are copied. Container-specific metadata may change.",
                     (
                         "ffmpeg.demuxer.mov",
@@ -237,7 +237,7 @@ def conversion_task(name: str) -> Task:
                     target,
                     mime,
                     f"writer-{target}",
-                    "Self-contained editable text, tables, images and explicit page breaks.",
+                    "Self-contained paragraphs, simple tables, embedded PNG or JPEG pictures and paragraph page breaks. Accept or reject tracked changes and convert fields to text first.",
                     "Fonts and Writer import or export can change layout and pagination.",
                     (
                         f"writer.import.{WRITER_FILTERS[source]}",

@@ -12,11 +12,8 @@
   };
 
   try {
-    const video = ["media_generate_subtitles", "video_detect_cuts", "video_frame"];
-    const image = ["image_remove_background", "image_resize"];
-    for (const [names, conversion] of [[video, "video_convert"], [image, "image_convert"]]) {
-      if (document.querySelector(`[data-operation="${conversion}"]`)) names.push(conversion);
-    }
+    const video = ["media_generate_subtitles", "video_convert", "video_detect_cuts", "video_frame"];
+    const image = ["image_convert", "image_remove_background", "image_resize"];
     const taskCount = document.querySelectorAll(".task").length;
     for (const term of ["Mp4", ".mp4", "clips/rough cut.MP4"]) {
       change("task-search", term);

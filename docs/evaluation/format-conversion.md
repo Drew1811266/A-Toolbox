@@ -1,6 +1,6 @@
 # Choosing engines for file format conversion
 
-**Evaluated 6 December 2026.** The first target is a single user's offline workspace. Recommend the existing Pillow, FFmpeg/ffprobe and LibreOffice Writer installations for eight initial conversion directions. All four asset types passed local feasibility checks. libvips earned a second evaluation for large images. Pandoc is a candidate for a later structured-document plug-in. This is an engine decision for the proposed feature. The published task list continues to describe what the software can run today. [Integration plan and format roadmap](../superpowers/plans/2026-12-06-format-conversion.md) · [Project selection criteria](../technology-selection.md)
+**Evaluated 6 December 2026.** The target is a single user's offline workspace. The local feasibility checks supported using the existing Pillow, FFmpeg/ffprobe and LibreOffice Writer installations for eight initial conversion directions. libvips earned a second evaluation for large images. Pandoc is a candidate for a later structured-document plug-in. The release record covers the four tools through MCP, including supported input profiles, platform checks and limits. [Release qualification](format-conversion-release.md) · [Integration plan and format roadmap](../superpowers/plans/2026-12-06-format-conversion.md) · [Project selection criteria](../technology-selection.md)
 
 ## What the market offers
 

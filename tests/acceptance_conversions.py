@@ -43,6 +43,15 @@ def large_inputs(folder):
         wav.setparams((2, 2, 48000, 0, "NONE", "not compressed"))
         for _ in range(125):
             wav.writeframesraw(block)
+    # A legal top-level free box reserves space for later editing. Exercise the
+    # input byte limit independently of decoded size, duration and output size.
+    padded = folder / "padded.mp4"
+    shutil.copyfile(FIXTURES / "spoken/briefing.mp4", padded)
+    input_bytes = 255 * 1024 * 1024
+    with padded.open("r+b") as movie:
+        padding_bytes = input_bytes - movie.seek(0, os.SEEK_END)
+        movie.write(padding_bytes.to_bytes(4, "big") + b"free")
+        movie.truncate(input_bytes)
 
 
 async def timed_call(client, workspace, tool, arguments, iteration):
@@ -130,10 +139,9 @@ async def limited_installation(workspace, options):
         inventory = {row["id"]: row for row in status["tasks"]}
         for name in ("audio_convert", "video_convert", "document_convert"):
             assert name not in names
-            assert all(
-                r["state"] == "Needs setup" and r["hint"]
-                for r in inventory[name]["routes"]
-            )
+            routes = inventory[name]["routes"]
+            assert {(r["source"], r["target"]) for r in routes} == PAIRS[name]
+            assert all(r["state"] == "Needs setup" and r["hint"] for r in routes)
         if options.with_v1:
             sample = workspace / "note.txt"
             data = "JPEG → PNG\n日本語 한국어\n"
@@ -213,21 +221,35 @@ async def qualify(workspace, options):
         inventory = {row["id"]: row for row in status["tasks"]}
         for name, pairs in PAIRS.items():
             assert name in tools, f"{name} is missing: {inventory.get(name)}"
-            assert {
-                (r["source"], r["target"])
-                for r in inventory[name]["routes"]
-                if r["state"] == "Ready"
-            } >= pairs
+            routes = inventory[name]["routes"]
+            assert {(r["source"], r["target"]) for r in routes} == pairs
+            assert all(r["state"] == "Ready" for r in routes)
             assert set(
                 tools[name].inputSchema["properties"]["target_format"]["enum"]
-            ) >= {t for _, t in pairs}
+            ) == {t for _, t in pairs}
 
         async def export(tool, src, target=None, **extra):
             arguments = {"path": src, **extra}
+            outputs = set()
             if target:
                 arguments["target_format"] = target
             for i in range(1, options.repeats + 1):
                 result = await timed_call(client, workspace, tool, arguments, i)
+                assert result["operation"] == tool and result["source"]["path"] == src
+                output = result["output"]
+                assert output["path"] not in outputs
+                outputs.add(output["path"])
+                if target:
+                    ext = Path(src).suffix.removeprefix(".").lower()
+                    route = next(
+                        r
+                        for r in inventory[tool]["routes"]
+                        if ext in r["extensions"] and r["target"] == target
+                    )
+                    assert result["properties"]["source_format"] == route["source"]
+                    assert result["properties"]["target_format"] == target
+                    assert Path(output["path"]).suffix == "." + route["suffix"]
+                    assert output["mime_type"] == route["mime_type"]
             return result["output"]["path"]
 
         rejected = await client.call_tool(
@@ -272,6 +294,9 @@ async def qualify(workspace, options):
         baseline = video_signature(workspace / "briefing.mp4", *engines)
         for path in (mov, mp4):
             assert video_signature(workspace / path, *engines) == baseline
+        frame = await export("video_frame", mp4, time_ms=0)
+        with Image.open(workspace / frame) as out:
+            assert out.format == "PNG" and out.size == (240, 136)
         for first, target in (("docx", "odt"), ("odt", "docx")):
             editable = await export("document_convert", "brief." + first, target)
             document_structure(workspace / editable)
@@ -294,6 +319,8 @@ async def qualify(workspace, options):
             large_flac = await export("audio_convert", "large.wav", "flac")
             large_wav = await export("audio_convert", large_flac, "wav")
             assert pcm(workspace / large_wav) == pcm(workspace / "large.wav")
+            padded_mov = await export("video_convert", "padded.mp4", "mov")
+            assert video_signature(workspace / padded_mov, *engines) == baseline
     assert original == hashes(), "A source changed"
     await limited_installation(workspace, options)
 
@@ -306,7 +333,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--near-limits",
         action="store_true",
-        help="also qualify 39.5 MP and 125 MiB inputs",
+        help="also qualify a 39.5 MP image, 125 MiB of PCM and a 255 MiB padded MP4",
     )
     parser.add_argument("--repeats", type=int, choices=(1, 2), default=1)
     parser.add_argument(

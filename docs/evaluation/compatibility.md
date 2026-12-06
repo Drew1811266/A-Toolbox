@@ -1,5 +1,9 @@
 # Local compatibility record
 
+## 0.4.1 format conversion
+
+Four agent tools cover eight directions across JPEG/PNG, WAV/FLAC, MP4/MOV and editable DOCX/ODT. Each direction has its own installation check, supported input profile and expected losses. The release record includes the platform matrix, fidelity checks, first and repeat call measurements, offline installation and version-1 plug-in results. Earlier sections below describe the versions tested at the time. [Format conversion qualification](format-conversion-release.md) · [Public MCP acceptance](../../tests/acceptance_conversions.py)
+
 ## Task library display languages
 
 On 6 December 2026, the Task library displayed English, Simplified Chinese, Spanish, French, Japanese and Korean offline. A fresh browser profile opened in English with French browser preferences. Reopening the file restored Japanese and Korean selections. With local storage blocked, the page still switched languages. Searching for `字幕`, `자막`, `subtitulos` or `sous-titres` found the same English subtitle tool and retained its literal `language` argument. Search distinguished voiced Japanese kana and accepted decomposed Hangul. [Browser regression tests](../../tests/test_catalog_browser.py)
@@ -69,6 +73,6 @@ Both viewport widths exposed four accessible column headers and four task row he
 - Timeout, cancellation during source copying, MCP cancellation, stdio disconnect, concurrent calls, oversized and partial output, redirected workspace directories and restart recovery have automated checks. Staging is cleaned and a subsequent call succeeds. The runtime defaults are 90 seconds per job, 256 MiB input, 128 MiB output and 40 million pixels. The DOCX took 13.25 s in the final run and 18.19 s in an earlier run. Production workload limits remain to be characterized.
 - With the media and Writer paths unavailable, only image resizing and status were advertised. Installing and enabling the independent text example exposed `text_count` in both the catalog and MCP. The extension's exported counts were opened and checked. Malformed or conflicting descriptors produced a visible diagnostic and left unrelated tasks usable. [Provider example](../../examples/text-stats)
 - A fresh virtual environment installed the wheel and image extra from a warm local package cache in 0.90 s. It successfully discovered the image provider with the native engines unavailable and ran the text extension from its separate wheel. This timing excludes interpreter installation and native-engine setup.
-- The repository fixture run and package checks were performed locally. macOS and Linux, a real first-time installation on another person's machine, and a public distribution remain unqualified.
+- This initial qualification used the local Windows installation. It left macOS, Linux, public distribution and installation by a first-time user for later trials.
 
 The first-use trial calls for five people to find the DOCX-to-PDF task, identify its availability and request the mixed exports in plain language. Record prerequisite installation time separately. The proposed target is four of five users completing the tasks within ten minutes after setup. No participant results have been collected. [Approved release criteria](../superpowers/specs/2026-12-05-local-asset-exports-design.md)

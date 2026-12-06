@@ -35,16 +35,33 @@ def service(tmp_path, settings, registry):
     return result
 
 
-def require(service, name):
+def require(service, name, *, path=None, target_format=None):
     row = next(row for row in service.registry.rows if row.task.name == name)
-    if row.state != "Ready":
+    status = row
+    if path and target_format:
+        suffix = Path(path).suffix.removeprefix(".").lower()
+        status = next(
+            (
+                entry
+                for entry in row.routes
+                if suffix in entry.route.extensions
+                and entry.route.target == target_format
+            ),
+            row,
+        )
+    if status.state != "Ready":
         if os.getenv("ATOOLBOX_REQUIRE_ALL"):
-            pytest.fail(row.hint)
-        pytest.skip(row.hint)
+            pytest.fail(status.hint)
+        pytest.skip(status.hint)
 
 
 def invoke(service, name, **arguments):
-    require(service, name)
+    require(
+        service,
+        name,
+        path=arguments.get("path"),
+        target_format=arguments.get("target_format"),
+    )
     return asyncio.run(service.call(name, arguments))
 
 
