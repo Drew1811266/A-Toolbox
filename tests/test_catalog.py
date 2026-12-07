@@ -7,7 +7,15 @@ from types import SimpleNamespace
 
 from a_toolbox.catalog import LANGUAGES, render
 from a_toolbox.messages import Message
-from a_toolbox.registry import Provider, Registry, Row, Task, builtins
+from a_toolbox.registry import (
+    DENO_HINT,
+    DOWNLOAD_EXTRA_HINT,
+    Provider,
+    Registry,
+    Row,
+    Task,
+    builtins,
+)
 
 
 class Rows(HTMLParser):
@@ -40,6 +48,7 @@ def test_catalog_matches_registry(settings):
             "audio_convert",
             "audio_trim",
             "video_convert",
+            "video_download",
             "video_frame",
             "video_detect_cuts",
             "media_generate_subtitles",
@@ -54,6 +63,7 @@ def test_catalog_matches_registry(settings):
         assert "Task library</h1>" in html
         assert set(rows.kinds["media_generate_subtitles"]) == {"audio", "video"}
         assert rows.kinds["text_to_speech"] == ["text"]
+        assert rows.kinds["video_download"] == ["url"]
         assert "max_edge_px" in html and "michael" in html
         assert "example installation" not in html
         if not enabled:
@@ -166,7 +176,13 @@ def test_language_packs_cover_builtin_copy_and_preserve_placeholders():
     parser.feed(render(SimpleNamespace(rows=rows, issues=[])))
     parser.feed(render(SimpleNamespace(rows=[], issues=[]), preview=True))
     parser.messages.update(
-        ("{count} task", "{count} tasks", "{ready} of {total} ready")
+        (
+            "{count} task",
+            "{count} tasks",
+            "{ready} of {total} ready",
+            DOWNLOAD_EXTRA_HINT,
+            DENO_HINT,
+        )
     )
     locale_dir = files("a_toolbox").joinpath("assets", "locales")
     packs = [

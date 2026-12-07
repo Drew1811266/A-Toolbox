@@ -1,6 +1,6 @@
 # A-Toolbox
 
-A-Toolbox lets an AI agent transform files in one local workspace. The agent calls a named MCP tool and receives a path it can pass to another tool. Originals stay in place. Every successful call creates a new file under `exports/`.
+A-Toolbox lets an AI agent transform files in one local workspace or download a public YouTube video into it. The agent calls a named MCP tool and receives a path it can pass to another tool. Originals stay in place. Every successful export creates a new file under `exports/`.
 
 | Task | Input | Result |
 | --- | --- | --- |
@@ -10,6 +10,7 @@ A-Toolbox lets an AI agent transform files in one local workspace. The agent cal
 | `audio_convert(path, target_format)` | Mono or stereo 16-bit PCM WAV or FLAC | WAV ↔ FLAC at the original rate, with identical decoded samples and channel order. |
 | `audio_trim(path, start_ms, end_ms)` | Mono or stereo PCM WAV or MP3 | A 16-bit PCM WAV at the decoded sample rate. The start is inclusive and the end is exclusive. |
 | `text_to_speech(path, voice="heart")` | UTF-8 English text file, up to 2,000 characters | A 24 kHz, mono, 16-bit PCM WAV. Choose the Heart or Michael preset and pass the returned file to trimming or subtitles. |
+| `video_download(url)` | HTTPS link to one public YouTube video | A single SDR H.264 MP4 with its original audio in AAC when present. Requires internet access. |
 | `video_convert(path, target_format)` | Self-contained, nonfragmented MP4 or MOV with one SDR H.264 video stream and optional AAC audio | MP4 ↔ MOV by stream copy. The encoded picture and sound retain their timing. Extra tracks or unsupported playback metadata produce an error. |
 | `video_frame(path, time_ms)` | H.264 video in MP4 | A PNG of the first displayed frame at or after the requested offset from the first frame. Returns its actual timestamp. |
 | `video_detect_cuts(path)` | H.264 video in MP4 | A JSON list of hard cuts. Each entry gives the first frame of the incoming shot and a timestamp you can pass to `video_frame`. An uninterrupted shot produces an empty list. |
@@ -30,7 +31,7 @@ uv sync --locked --inexact --extra image --extra documents
 uv run --no-sync a-toolbox tasks
 ```
 
-The second command checks this installation and opens the **Task library** in your browser. Choose an input file type, filter by availability, or search by task, format or MCP tool name. For example, search for `interview.mp4` to see the tasks that accept that file type. Search for `PNG` to include tasks that produce PNGs as well.
+The second command checks this installation and opens the **Task library** in your browser. Choose an input type, filter by availability, or search by task, format or MCP tool name. Choose **Web links** or search for `YouTube` to find the downloader. Search for `interview.mp4` to see tasks that accept MP4 files. Searching for `MP4` also includes tasks that produce them.
 
 Expand a task to see its exact tool name, plug-in, and parameters. Each conversion direction shows its readiness, input restrictions and expected losses. A filename search narrows the list to targets for that input. Setup instructions appear beside directions that need them. The page works offline, including with an empty asset folder. Rerun `tasks` after installing a plug-in or model to refresh the snapshot. Use `tasks --no-open` to print its path or `status` to print the registry as JSON. [Open an example library](docs/design/supported-tasks.html)
 
@@ -39,7 +40,7 @@ Pillow supplies image resizing and conversion. Audio and video processing need m
 For a downloaded release wheel, activate a Python virtual environment and run these commands from the wheel’s directory. The catalog opens for the selected asset workspace. An offline installation can add `--no-index --find-links /path/to/wheelhouse` to the install command when the dependency wheels are available locally.
 
 ```sh
-python -m pip install "./a_toolbox-0.4.1-py3-none-any.whl[image,documents]"
+python -m pip install "./a_toolbox-0.5.0-py3-none-any.whl[image,documents]"
 python -m a_toolbox tasks --workspace /path/to/assets
 ```
 
@@ -56,6 +57,19 @@ Open this repository as a trusted project in your existing Codex app. The projec
 Try asking, “Take the frame at 12 seconds from `tests/fixtures/assets/numbered.mp4`, then resize that frame to 640 pixels on its longest edge. Give me the final path.” The first call returns an `output.path` like `exports/<job-id>/numbered.png`. The agent supplies that exact string as `path` to `image_resize`. The fixture produces a 640 × 360 PNG of frame 300.
 
 Other local MCP hosts can launch `a-toolbox serve --workspace /absolute/path/to/assets`. Launch from the configured project directory or pass an absolute `--config` path. Install with `python -m pip install -e ".[image,documents]"` if using a Python virtual environment directly. `toolbox_status` is always available. MCP advertises the export tools that are ready at server startup.
+
+## Download a public YouTube video
+
+Install Deno 2.3 or later and a matching FFmpeg/ffprobe pair locally. Put the executables on PATH or set `engines.deno`, `engines.ffmpeg` and `engines.ffprobe` in the operator configuration. Install the `download` extra for yt-dlp and its matching EJS scripts. For a wheel installation, add `download` to the extras in the wheel command above. From a checkout, run these commands. [Deno installation](https://docs.deno.com/runtime/getting_started/installation/) · [FFmpeg downloads](https://ffmpeg.org/download.html)
+
+```sh
+uv sync --locked --inexact --extra download --extra image
+uv run --no-sync a-toolbox tasks
+```
+
+If your configuration lists enabled providers, include `"download"`. Reconnect the agent to refresh its tool list. The Task library and `toolbox_status` check setup locally. Only an explicit `video_download` call contacts YouTube. Supply a `watch?v=…`, `/shorts/…` or `youtu.be/…` HTTPS link to one public video that the publisher allows you to save. The pilot accepts finished videos offered as a single H.264 MP4. When a video has sound, the file must also contain its original audio in AAC. [Site qualification and format selection](docs/evaluation/video-download.md)
+
+For example, call `video_download` with `{"url":"https://youtu.be/HOfdboHvshg"}` to save the Blender Foundation’s *Sintel* trailer. The result supplies the canonical watch page in `source.url` and a workspace path such as `exports/<job-id>/youtube-HOfdboHvshg.mp4` in `output.path`. Pass that path to `video_frame` with `time_ms=1000` to extract a PNG. The defaults allow 90 seconds per job, 160 MiB of network transfer and 128 MiB of staged output. For a larger video on a slow connection, set `limits.timeout_seconds` and give the MCP client a longer tool timeout. [Trailer](https://www.youtube.com/watch?v=HOfdboHvshg) · [Blender Foundation's reuse terms](https://durian.blender.org/sharing/)
 
 ## Read a script aloud
 
@@ -100,21 +114,22 @@ Try asking your agent, “Caption `tests/fixtures/spoken/briefing.mp4`, list its
 
 ## Configure a workspace
 
-The launch directory is the default workspace. The `serve`, `tasks` and `status` commands also accept `--workspace`. Source paths are relative to the workspace and successful outputs use `exports/<job-id>/<filename>`. The runtime validates paths, snapshots the input, checks the output and publishes atomically on the same filesystem. A retry receives a new job ID.
+The launch directory is the default workspace. The `serve`, `tasks` and `status` commands also accept `--workspace`. File tasks take a workspace-relative source path. The runtime validates the path and snapshots the input. Every export is checked and published atomically to `exports/<job-id>/<filename>`. A retry receives a new job ID.
 
 An optional `.a-toolbox.local.toml` in the launch directory selects providers, executables and limits. Relative executable paths in an operator-supplied config are resolved against that file's directory. Omit the `engines` section to use executables found on PATH or the standard Windows Writer installation.
 
 ```toml
-enabled = ["image", "media", "documents"]
+enabled = ["image", "media", "documents", "download"]
 
 [limits]
 timeout_seconds = 90
 max_input_bytes = 268435456
+max_download_bytes = 167772160
 max_output_bytes = 134217728
 max_pixels = 40000000
 ```
 
-Use `engines.ffmpeg`, `engines.ffprobe`, `engines.whisper-cli` and `engines.soffice` for custom installations. Each server runs one export at a time. A concurrent request gets a retryable `busy` error. The other common error codes include `invalid_range`, `unsupported_format`, `dependency_unavailable`, `size_limit` and `timeout`. Self-contained office packages with macros, external relationships (including external hyperlinks) or linked objects receive `external_content`. Engine processing runs locally under the user's OS permissions.
+Use `engines.ffmpeg`, `engines.ffprobe`, `engines.deno`, `engines.whisper-cli` and `engines.soffice` for custom installations. Each server runs one export at a time. A concurrent request gets a retryable `busy` error. The other common error codes include `invalid_range`, `unsupported_format`, `dependency_unavailable`, `size_limit` and `timeout`. Self-contained office packages with macros, external relationships (including external hyperlinks) or linked objects receive `external_content`. Engine processing runs locally under the user's OS permissions.
 
 ## Add a plug-in
 
@@ -123,7 +138,7 @@ When choosing a framework, engine or model for a plug-in, compare current releas
 The example is a separately installable package that counts lines and Unicode characters in a UTF-8 file and exports JSON. Install it into the toolbox environment, then add `"text_stats"` to the config's `enabled` list. Reopen the catalog and restart the MCP server to discover `text_count`. [Example provider](examples/text-stats)
 
 ```sh
-uv pip install --no-deps ./examples/text-stats
+uv pip install ./examples/text-stats
 uv run --no-sync a-toolbox tasks
 ```
 
@@ -134,12 +149,15 @@ On a call, the worker passes the operation, source snapshot, output path, valida
 ## Run the checks
 
 ```sh
-uv sync --locked --extra test --extra matting --extra narration
+uv sync --locked --extra test --extra matting --extra narration --extra download
 uv run --no-sync python -m pytest -q
 uv run --no-sync python tests/acceptance.py
 uv run --no-sync python tests/acceptance_conversions.py --repeats 2 --near-limits
+uv run --no-sync python tests/acceptance_download.py --setup-only
 ```
 
-The regular suite skips engine-dependent checks when the corresponding task is unavailable. Set `ATOOLBOX_REQUIRE_ALL=1` to require all twelve built-in tasks, including the speech recognition, narration and image models. `tests/acceptance.py` uses the project's MCP launch command and writes verified examples into this workspace's `exports/`. The conversion check uses the same launch command in a temporary workspace. It exercises each direction, chains the output into another tool and checks the source hashes. Add `--installed --with-v1` to qualify an installed wheel alongside the separately installed text-stats example. Installing Poppler's `pdftoppm` enables the page-layout comparison in the document tests. [Engine evaluation](docs/evaluation/engine-fit.md) · [Compatibility record](docs/evaluation/compatibility.md)
+The regular suite skips engine-dependent checks when the corresponding task is unavailable. Set `ATOOLBOX_REQUIRE_ALL=1` to require those engines and the speech recognition, narration and image models. `tests/acceptance.py` uses the project's MCP launch command and writes verified examples into this workspace's `exports/`. The conversion check uses the same launch command in a temporary workspace. It exercises each direction, chains the output into another tool and checks the source hashes. Add `--installed --with-v1` to qualify an installed wheel alongside the separately installed text-stats example. Installing Poppler's `pdftoppm` enables the page-layout comparison in the document tests. [Engine evaluation](docs/evaluation/engine-fit.md) · [Compatibility record](docs/evaluation/compatibility.md)
+
+Run `python tests/acceptance_download.py --installed` from an environment with the download and image extras, FFmpeg and Deno to exercise an installed package against the public trailer. The check follows the returned path through frame extraction and resizing. [Download qualification](docs/evaluation/video-download-release.md)
 
 Original code, documentation and fixtures are licensed under Apache-2.0. [License](LICENSE) · [Third-party components](THIRD_PARTY.md)

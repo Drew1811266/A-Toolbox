@@ -14,4 +14,4 @@ def run(operation, source, output, arguments, context):
     output.write_text(json.dumps(counts), encoding="utf-8")
     if json.loads(output.read_bytes()) != counts:
         raise ToolError("invalid_output", "The exported counts could not be verified.")
-    return Product(counts, "a-toolbox-text-stats", "0.1.0")
+    return Product(counts, "a-toolbox-text-stats", "0.1.1")

@@ -4,11 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "a-toolbox-text-stats"
-version = "0.1.0"
+version = "0.1.1"
 description = "Example independently installed text export for A-Toolbox"
 requires-python = ">=3.11"
 license = "Apache-2.0"
-dependencies = ["a-toolbox>=0.1,<0.5"]
+dependencies = ["a-toolbox>=0.1,<0.6"]
 
 [project.entry-points."a_toolbox.providers"]
 text_stats = "a_toolbox_text_stats:provider"

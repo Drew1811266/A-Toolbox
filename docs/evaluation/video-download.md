@@ -2,6 +2,8 @@
 
 Evaluated 7 December 2026 against A-Toolbox 0.4.1 on Windows x64.
 
+The subsequent 0.5.0 implementation and package checks are recorded in the [YouTube pilot qualification](video-download-release.md).
+
 **Recommend yt-dlp for an optional `video_download(url)` pilot, starting with YouTube.** An agent would supply one public video page and receive a workspace MP4 it can pass to existing tools. yt-dlp offers a Python API, dedicated extractors for all three requested sites and working FFmpeg integration. YouTube completed that workflow here. Instagram still needs a full transfer, and TikTok needs a successful public-post trial. Qualify each platform separately before listing it as supported. [Project selection criteria](../technology-selection.md) · [Python embedding guide](https://github.com/yt-dlp/yt-dlp/blob/2026.12.06/README.md#embedding-yt-dlp) · [Upstream site list and availability caveat](https://github.com/yt-dlp/yt-dlp/blob/2026.12.06/supportedsites.md)
 
 ## GitHub candidates

@@ -18,8 +18,12 @@ from .capabilities import Capabilities
 from .config import ENGINE_NAME, Settings
 from .contracts import ToolError
 from .messages import Message
-from .routes import EXTENSION, Route, Task, conversion_task
+from .routes import EXTENSION, Route, Task, YouTubeDownloadTask, conversion_task
 
+DOWNLOAD_EXTRA_HINT = (
+    "Install the download extra for yt-dlp and its matching EJS package."
+)
+DENO_HINT = "Install Deno 2.3 or later or set engines.deno."
 MATTING_EXTRA_HINT = "Install the matting extra for Pillow, NumPy and ONNX Runtime."
 NARRATION_EXTRA_HINT = (
     "Install or repair the narration extra for the local speech synthesizer."
@@ -244,6 +248,14 @@ def builtins():
         },
         ["time_ms"],
     )
+    download = YouTubeDownloadTask(
+        "video_download",
+        "Download a YouTube video",
+        "Save one public YouTube video as an MP4. Internet access is required.",
+        "YouTube video URL",
+        "H.264 MP4",
+        {"url": ("mp4", "video/mp4")},
+    )
     cuts = Task(
         "video_detect_cuts",
         "Find video cuts",
@@ -316,6 +328,7 @@ def builtins():
             "a_toolbox.providers.documents:run",
             [doc, conversion_task("document_convert")],
         ),
+        Provider("download", "a_toolbox.providers.video_download:run", [download]),
     ]
 
 
@@ -576,6 +589,9 @@ class Registry:
                         [task.name for task in declaration.tasks if task.routes],
                         "Configure a LibreOffice Writer executable.",
                     )
+        elif provider == "download":
+            if hint := self._download_setup(declaration, settings):
+                return missing(task_names, hint)
         elif provider == "media":
             names = task_names - {"text_to_speech"}
             try:
@@ -608,43 +624,41 @@ class Registry:
                 self.engines[engine] = executable
         return {}
 
-    def _ffmpeg_setup(self, settings, names, directed):
+    def _ffmpeg_binaries(self, settings):
         for name in ("ffmpeg", "ffprobe"):
+            if name in self.versions:
+                continue
             exe = settings.executable(name)
             if not exe:
-                return missing(
-                    names,
-                    Message(
-                        "Install FFmpeg with ffprobe or set engines.{engine}.",
-                        engine=name,
-                    ),
+                return Message(
+                    "Install FFmpeg with ffprobe or set engines.{engine}.", engine=name
                 )
             version = probe(exe, "-version").split()
             if len(version) < 3 or version[:2] != [name, "version"]:
-                return missing(
-                    names,
-                    Message(
-                        "Set engines.{engine} to a working {engine} executable.",
-                        engine=name,
-                    ),
+                return Message(
+                    "Set engines.{engine} to a working {engine} executable.",
+                    engine=name,
                 )
             self.engines[name] = exe
             self.versions[name] = version[2]
 
-        def table(engine, kind):
-            values = self._native.ffmpeg_table(
-                self.engines[engine], self.versions[engine], kind + "s"
-            )
-            self.capabilities.update(f"{engine}.{kind}.{value}" for value in values)
-            return values
+    def _ffmpeg_table(self, engine, kind):
+        values = self._native.ffmpeg_table(
+            self.engines[engine], self.versions[engine], kind + "s"
+        )
+        self.capabilities.update(f"{engine}.{kind}.{value}" for value in values)
+        return values
 
-        filters = table("ffmpeg", "filter")
-        encoders = table("ffmpeg", "encoder")
-        decoders = table("ffmpeg", "decoder")
+    def _ffmpeg_setup(self, settings, names, directed):
+        if hint := self._ffmpeg_binaries(settings):
+            return missing(names, hint)
+        filters = self._ffmpeg_table("ffmpeg", "filter")
+        encoders = self._ffmpeg_table("ffmpeg", "encoder")
+        decoders = self._ffmpeg_table("ffmpeg", "decoder")
         if directed:
-            table("ffmpeg", "demuxer")
-            table("ffmpeg", "muxer")
-            table("ffprobe", "demuxer")
+            self._ffmpeg_table("ffmpeg", "demuxer")
+            self._ffmpeg_table("ffmpeg", "muxer")
+            self._ffmpeg_table("ffprobe", "demuxer")
         states = {}
         if not (
             {"atrim", "asetpts"} <= filters
@@ -702,6 +716,81 @@ class Registry:
         elif hint := self._speech_setup(settings):
             states.update(missing(["media_generate_subtitles"], hint))
         return states
+
+    def _download_setup(self, declaration, settings):
+        pins = {"yt-dlp": (2026, 12, 6), "yt-dlp-ejs": (0, 9, 0)}
+        try:
+            installed = {name: metadata.version(name) for name in pins}
+            for name, pin in pins.items():
+                # The wheel's calendar version uses a zero-padded day (2026.12.06).
+                version = installed[name]
+                if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or (
+                    tuple(map(int, version.split("."))) != pin
+                ):
+                    return DOWNLOAD_EXTRA_HINT
+            if check_handler(
+                declaration,
+                "a_toolbox.providers.video_download:check_runtime",
+                run_probe=True,
+            ):
+                return DOWNLOAD_EXTRA_HINT
+        except (ImportError, OSError, subprocess.SubprocessError):
+            return DOWNLOAD_EXTRA_HINT
+        self.versions.update(installed)
+        deno = settings.executable("deno")
+        if not deno:
+            return DENO_HINT
+        try:
+            version = re.match(
+                r"deno ([0-9]+\.[0-9]+\.[0-9]+)(?:\s|$)", probe(deno, "--version")
+            )
+        except (OSError, subprocess.SubprocessError):
+            return DENO_HINT
+        if not version or tuple(map(int, version[1].split("."))) < (2, 3, 0):
+            return DENO_HINT
+        self.engines["deno"] = deno
+        self.versions["deno"] = version[1]
+        if hint := self._ffmpeg_binaries(settings):
+            return hint
+        # The verifier reopens the MOV container and decodes both tracks to the null muxer.
+        required = {
+            ("ffmpeg", "decoder"): {"h264", "aac"},
+            ("ffmpeg", "demuxer"): {"mov"},
+            ("ffprobe", "demuxer"): {"mov"},
+            ("ffmpeg", "muxer"): {"null"},
+            ("ffmpeg", "encoder"): {"wrapped_avframe", "pcm_s16le"},
+            # The default graphs pass video through and convert planar AAC samples to s16.
+            ("ffmpeg", "filter"): {
+                "buffer",
+                "null",
+                "buffersink",
+                "abuffer",
+                "anull",
+                "aresample",
+                "aformat",
+                "abuffersink",
+            },
+        }
+        missing = []
+        for (engine, kind), names in required.items():
+            for name in sorted(names - self._ffmpeg_table(engine, kind)):
+                missing.append(f"{engine}.{kind}.{name}")
+        for engine in ("ffmpeg", "ffprobe"):
+            try:
+                protocols = probe(self.engines[engine], "-hide_banner", "-protocols")
+            except (OSError, subprocess.SubprocessError):
+                protocols = ""
+            inputs, _, outputs = protocols.partition("Input:")[2].partition("Output:")
+            if "file" not in inputs.split():
+                missing.append(f"{engine}.input_protocol.file")
+            if engine == "ffmpeg" and "pipe" not in outputs.split():
+                missing.append("ffmpeg.output_protocol.pipe")
+        if missing:
+            return Message(
+                "Install a build with the following capabilities: {capabilities}.",
+                capabilities=", ".join(missing),
+            )
+        return None
 
     def _narration_setup(self, declaration, settings):
         try:

@@ -9,6 +9,7 @@ from jsonschema import Draft202012Validator
 from .config import Settings
 from .contracts import ToolError
 from .registry import Registry
+from .video_urls import URL_HINT, youtube_url
 from .worker import supervise
 from .workspace import Workspace
 
@@ -50,7 +51,11 @@ class Runtime:
             Draft202012Validator(row.task.input_schema).iter_errors(arguments), None
         )
         if invalid:
-            raise ToolError("invalid_arguments", invalid.message[:500])
+            # JSON Schema errors can quote the entire input, including query tokens.
+            message = (
+                URL_HINT if row.task.source_key == "url" else invalid.message[:500]
+            )
+            raise ToolError("invalid_arguments", message)
         if self._busy:
             raise ToolError(
                 "busy",
@@ -61,16 +66,31 @@ class Runtime:
         self._busy = True
         limits = self.settings.limits
         try:
-            source = self.workspace.source_path(arguments["path"])
-            ext = source.suffix.lower().lstrip(".")
-            route = row.resolve(ext, arguments)
+            if row.task.source_key == "url":
+                url = youtube_url(arguments["url"])
+                source = None
+                source_reference = {"url": url}
+                basename = "youtube-" + url.rsplit("=", 1)[1]
+                worker_arguments = {"url": url}
+                route = row.resolve("url", arguments)
+            else:
+                source = self.workspace.source_path(arguments["path"])
+                source_reference = {
+                    "path": source.relative_to(self.workspace.root).as_posix()
+                }
+                basename = source.stem
+                worker_arguments = {k: v for k, v in arguments.items() if k != "path"}
+                route = row.resolve(source.suffix.lower().lstrip("."), arguments)
             async with (
                 asyncio.timeout(limits.timeout_seconds),
                 self.workspace.prepare(
-                    arguments["path"], limits.max_input_bytes
+                    arguments.get("path"), limits.max_input_bytes
                 ) as job,
             ):
-                if source != self.workspace.root / job.relative_source:
+                if (
+                    source is not None
+                    and job.relative_source != source_reference["path"]
+                ):
                     raise ToolError(
                         "source_changed",
                         "The source changed before it could be read.",
@@ -80,9 +100,9 @@ class Runtime:
                 payload = {
                     "handler": row.provider.handler,
                     "operation": name,
-                    "source": str(job.source),
+                    "source": str(job.source) if job.source is not None else None,
                     "output": str(candidate),
-                    "arguments": {k: v for k, v in arguments.items() if k != "path"},
+                    "arguments": worker_arguments,
                     "context": {
                         "engines": self.registry.engines,
                         "versions": self.registry.versions,
@@ -90,6 +110,8 @@ class Runtime:
                         "max_output_bytes": limits.max_output_bytes,
                     },
                 }
+                if source is None:
+                    payload["context"]["max_download_bytes"] = limits.max_download_bytes
                 if name == "media_generate_subtitles" and row.provider.id == "media":
                     payload["context"]["speech_model"] = str(self.registry.speech_model)
                 if name == "image_remove_background" and row.provider.id == "image":
@@ -118,16 +140,14 @@ class Runtime:
                         "invalid_output",
                         "The provider did not create the expected file.",
                     )
-                final = job.output_dir / (
-                    Path(job.relative_source).stem + "." + route.suffix
-                )
+                final = job.output_dir / (basename + "." + route.suffix)
                 if candidate != final:
                     candidate.rename(final)
                 size = final.stat().st_size
                 relative = job.publish(final, limits.max_output_bytes)
                 return {
                     "operation": name,
-                    "source": {"path": job.relative_source},
+                    "source": source_reference,
                     "output": {
                         "path": relative,
                         "mime_type": route.mime_type,

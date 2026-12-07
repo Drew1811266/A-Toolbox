@@ -15,7 +15,9 @@
     const video = ["media_generate_subtitles", "video_convert", "video_detect_cuts", "video_frame"];
     const image = ["image_convert", "image_remove_background", "image_resize"];
     const taskCount = document.querySelectorAll(".task").length;
-    for (const term of ["Mp4", ".mp4", "clips/rough cut.MP4"]) {
+    change("task-search", "Mp4");
+    expect(...video, "video_download");
+    for (const term of [".mp4", "clips/rough cut.MP4"]) {
       change("task-search", term);
       expect(...video);
       check(byId("result-count").textContent === `${video.length} tasks`, "Result count");
@@ -44,6 +46,41 @@
     expect("notes.png");
     change("availability", "Disabled");
     expect("notes.png");
+    byId("reset").click();
+
+    const download = document.querySelector('[data-operation="video_download"]');
+    document.querySelector('button[data-kind="url"]').click();
+    expect("video_download");
+    check(byId("file-type").value === "url", "Web links filter");
+    change("availability", "Ready");
+    expect();
+    change("availability", "Needs setup");
+    download.querySelector("summary").click();
+    check(download.querySelector(".identity code").textContent === "video_download", "Download MCP tool name");
+    check(download.querySelector(".parameters dt code").textContent === "url", "Download URL parameter");
+    const setupHints = new Set();
+    for (const [locale, verb, network] of [
+      ["en", "download", "Internet"],
+      ["zh-Hans", "下载", "互联网"],
+      ["es", "descargar", "Internet"],
+      ["fr", "télécharger", "Internet"],
+      ["ja", "ダウンロード", "インターネット"],
+      ["ko", "다운로드", "인터넷"],
+    ]) {
+      change("task-search", verb);
+      expect("video_download");
+      change("language", locale);
+      check(download.querySelector(".description").textContent.includes(network), "Download internet requirement in " + locale);
+      check(download.querySelector(".from").textContent.includes("YouTube") && download.querySelector(".to").textContent.includes("MP4"),
+        "Download input and output in " + locale);
+      const hint = download.querySelector(".remedy").innerText;
+      check(hint.includes("yt-dlp") && hint.includes("EJS") && hint.includes("download"), "Dependency names in " + locale);
+      setupHints.add(hint);
+      change("task-search", "video_download");
+      expect("video_download");
+    }
+    check(setupHints.size === 6, "Translated download setup hints");
+    change("language", "en");
     byId("reset").click();
 
     change("task-search", "png");

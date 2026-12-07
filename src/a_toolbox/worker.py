@@ -5,6 +5,7 @@ import importlib
 import json
 import os
 import signal
+import stat
 import subprocess
 import sys
 from contextlib import suppress
@@ -26,7 +27,7 @@ def perform(payload):
     handler = load_handler(payload["handler"])
     result = handler(
         payload["operation"],
-        Path(payload["source"]),
+        Path(payload["source"]) if payload["source"] is not None else None,
         Path(payload["output"]),
         payload["arguments"],
         WorkerContext(**payload["context"]),
@@ -90,6 +91,35 @@ def windows_job(pid):
         raise
 
 
+def check_staged_size(output_dir, max_bytes, *, recursive):
+    pending = [output_dir]
+    written = 0
+    while pending:
+        try:
+            with os.scandir(pending.pop()) as entries:
+                for entry in entries:
+                    try:
+                        info = entry.stat(follow_symlinks=False)
+                    except FileNotFoundError:
+                        continue  # Temporary files can disappear during the scan.
+                    if stat.S_ISREG(info.st_mode):
+                        written += info.st_size
+                        if written > max_bytes:
+                            raise ToolError(
+                                "size_limit",
+                                "The export exceeds the output size limit.",
+                            )
+                    elif (
+                        recursive
+                        and stat.S_ISDIR(info.st_mode)
+                        and not getattr(info, "st_file_attributes", 0)
+                        & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                    ):
+                        pending.append(entry.path)
+        except FileNotFoundError:
+            continue
+
+
 async def supervise(payload, folder, timeout, max_output):
     """Contain the worker tree before releasing its stdin; close the tree on every exit."""
     import anyio
@@ -122,19 +152,10 @@ async def supervise(payload, folder, timeout, max_output):
             process.stdin.close()
             async with asyncio.timeout(timeout):
                 while True:
-                    # Writer and some plug-ins use a temporary filename before the final one.
-                    with os.scandir(output.parent) as entries:
-                        written = 0
-                        for entry in entries:
-                            try:
-                                if entry.is_file(follow_symlinks=False):
-                                    written += entry.stat(follow_symlinks=False).st_size
-                            except FileNotFoundError:
-                                continue  # A converter may rename its temporary file during this scan.
-                    if written > max_output:
-                        raise ToolError(
-                            "size_limit", "The export exceeds the output size limit."
-                        )
+                    # Download jobs also own the JavaScript runtime's nested scratch files.
+                    check_staged_size(
+                        output.parent, max_output, recursive=payload["source"] is None
+                    )
                     if (
                         result_file.stat().st_size > 262144
                         or log_file.stat().st_size > 2097152

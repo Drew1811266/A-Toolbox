@@ -12,7 +12,14 @@ import pytest
 
 from a_toolbox.catalog import render
 from a_toolbox.messages import Message
-from a_toolbox.registry import Provider, Row, Task, builtins, conversion_task
+from a_toolbox.registry import (
+    DOWNLOAD_EXTRA_HINT,
+    Provider,
+    Row,
+    Task,
+    builtins,
+    conversion_task,
+)
 
 
 def browser_path():
@@ -99,6 +106,8 @@ def test_local_browser_filters_and_disclosures(check_browser):
                         "Install whisper.cpp with whisper-cli or set engines.whisper-cli.",
                     )
                 )
+            elif task.name == "video_download":
+                rows.append(Row(provider, task, "Needs setup", DOWNLOAD_EXTRA_HINT))
             else:
                 rows.append(Row(provider, task, "Ready", ""))
     task = Task(

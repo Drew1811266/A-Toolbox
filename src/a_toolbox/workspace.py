@@ -46,8 +46,8 @@ def owned_dir(path: Path, root: Path, *, create: bool = False) -> Path:
 class Job:
     workspace: "Workspace"
     folder: Path
-    source: Path
-    relative_source: str
+    source: Path | None
+    relative_source: str | None
 
     @property
     def output_dir(self):
@@ -147,8 +147,8 @@ class Workspace:
             shutil.rmtree(owned_dir(directory, self.root))
 
     @contextmanager
-    def _reserve(self, relative: str):
-        source = self.source_path(relative)
+    def _reserve(self, relative: str | None):
+        source = self.source_path(relative) if relative is not None else None
         staging = self._staging()
         gate = FileLock(str(staging / "registry.lock"), timeout=3)
         with gate:
@@ -158,9 +158,12 @@ class Workspace:
             active = FileLock(str(folder / "active.lock"))
             active.acquire()
         try:
-            snapshot = folder / ("input" + source.suffix.lower())
             (folder / "output").mkdir()
-            yield Job(self, folder, snapshot, source.relative_to(self.root).as_posix())
+            snapshot = relative_source = None
+            if source is not None:
+                snapshot = folder / ("input" + source.suffix.lower())
+                relative_source = source.relative_to(self.root).as_posix()
+            yield Job(self, folder, snapshot, relative_source)
         finally:
             with gate:
                 active.release()
@@ -214,8 +217,11 @@ class Workspace:
             yield job
 
     @asynccontextmanager
-    async def prepare(self, relative: str, max_input: int):
+    async def prepare(self, relative: str | None, max_input: int):
         with self._reserve(relative) as job:
+            if relative is None:
+                yield job
+                return
             stop = Event()
             copying = asyncio.create_task(
                 asyncio.to_thread(self._copy_source, job, relative, max_input, stop)

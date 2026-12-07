@@ -7,7 +7,7 @@ from mcp import types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
-from .contracts import RESULT_SCHEMA, ToolError
+from .contracts import ToolError
 
 STATUS_SCHEMA = {
     "type": "object",
@@ -24,7 +24,7 @@ def create_server(runtime):
     server = Server(
         "A-Toolbox",
         version=version("a-toolbox"),
-        instructions="Use workspace-relative input paths. Each export returns output.path for the next tool. Check toolbox_status for setup hints.",
+        instructions="Use workspace-relative paths for file inputs. The optional video_download tool takes a public YouTube video URL. Each export returns output.path for the next tool. Check toolbox_status for setup hints.",
     )
 
     @server.list_tools()
@@ -50,7 +50,7 @@ def create_server(runtime):
                     title=t.title,
                     description=f"{t.description} Input: {t.input_label}. Output: {t.output_label}.",
                     inputSchema=row.input_schema,
-                    outputSchema=RESULT_SCHEMA,
+                    outputSchema=t.output_schema,
                 )
             )
         return listing

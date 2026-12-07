@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import models
+from .contracts import DEFAULT_MAX_DOWNLOAD_BYTES
 
 ENGINE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,95}\Z")
 
@@ -19,12 +20,13 @@ class Limits:
     max_input_bytes: int = 256 * 1024 * 1024
     max_output_bytes: int = 128 * 1024 * 1024
     max_pixels: int = 40_000_000
+    max_download_bytes: int = DEFAULT_MAX_DOWNLOAD_BYTES
 
 
 @dataclass(frozen=True)
 class Settings:
     workspace: Path
-    enabled: frozenset[str] = frozenset({"image", "media", "documents"})
+    enabled: frozenset[str] = frozenset({"image", "media", "documents", "download"})
     engine_paths: dict[str, str] = field(default_factory=dict)
     limits: Limits = field(default_factory=Limits)
     model_directory: Path = field(default_factory=models.default_directory)

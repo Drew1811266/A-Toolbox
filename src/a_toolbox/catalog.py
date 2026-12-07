@@ -26,6 +26,7 @@ INPUT_LABELS = {
     "video": "Video",
     "document": "Documents",
     "text": "Text",
+    "url": "Web links",
     "other": "Other files",
 }
 INPUT_EXTENSIONS = {
@@ -193,8 +194,12 @@ def render(registry, *, preview=False):
         else:
             inputs = entry.task.formats
             outputs = dict.fromkeys(fmt[0] for fmt in inputs.values())
-        present = {KIND_BY_EXTENSION.get(ext.lower(), "other") for ext in inputs}
-        kinds = [kind for kind in INPUT_LABELS if kind in present]
+        if entry.task.source_key == "url":
+            inputs = ()
+            kinds = ["url"]
+        else:
+            present = {KIND_BY_EXTENSION.get(ext.lower(), "other") for ext in inputs}
+            kinds = [kind for kind in INPUT_LABELS if kind in present]
         counts.update(kinds)
         rows.append(task_html(entry, index, kinds, inputs, outputs, routes))
 
@@ -255,7 +260,7 @@ def render(registry, *, preview=False):
         if total
         else '<p class="unregistered" data-i18n>No tasks are registered.</p>',
         kind_options="".join(
-            f'<option value="{kind}" data-i18n>{"All file types" if kind == "all" else label}</option>'
+            f'<option value="{kind}" data-i18n>{"All input types" if kind == "all" else label}</option>'
             for kind, label, _ in filters
         ),
         status_options="".join(

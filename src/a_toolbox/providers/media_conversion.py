@@ -42,12 +42,23 @@ def engine_output(command):
                 process.kill()
 
 
-def probe(context, path, demuxer, entries, *, hash_data=False):
+def probe(
+    context,
+    path,
+    demuxer,
+    entries,
+    *,
+    hash_data=False,
+    max_pixels=None,
+    count_packets=False,
+):
     command = [
         context.engines["ffprobe"],
         "-v",
         "error",
         *file_input(demuxer),
+        *(["-max_pixels", str(max_pixels)] if max_pixels is not None else []),
+        *(["-count_packets"] if count_packets else []),
         *(["-show_data_hash", "sha256"] if hash_data else []),
         "-show_entries",
         entries,

@@ -2,6 +2,10 @@
 
 import re
 from dataclasses import dataclass, field
+from typing import ClassVar
+
+from .contracts import RESULT_SCHEMA, URL_RESULT_SCHEMA
+from .video_urls import MAX_URL_LENGTH
 
 EXTENSION = re.compile(r"[a-z0-9]{1,12}\Z")
 WRITER_FILTERS = {"docx": "Office Open XML Text", "odt": "writer8"}
@@ -23,6 +27,15 @@ class Route:
 
 @dataclass
 class Task:
+    # These class attributes keep the external major-1 constructor path-only.
+    source_key = "path"
+    source_schema: ClassVar[dict] = {
+        "type": "string",
+        "minLength": 1,
+        "description": "File path relative to this workspace.",
+    }
+    output_schema = RESULT_SCHEMA
+
     name: str
     title: str
     description: str
@@ -79,14 +92,8 @@ class Task:
 
     @property
     def input_schema(self):
-        properties = {
-            "path": {
-                "type": "string",
-                "minLength": 1,
-                "description": "File path relative to this workspace.",
-            }
-        }
-        required = ["path"]
+        properties = {self.source_key: self.source_schema.copy()}
+        required = [self.source_key]
         if self.routes:
             properties["target_format"] = {
                 "type": "string",
@@ -102,6 +109,17 @@ class Task:
             "required": [*required, *self.required],
             "additionalProperties": False,
         }
+
+
+class YouTubeDownloadTask(Task):
+    source_key = "url"
+    source_schema: ClassVar[dict] = {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": MAX_URL_LENGTH,
+        "description": "HTTPS link to a single public YouTube video.",
+    }
+    output_schema = URL_RESULT_SCHEMA
 
 
 def image_metadata_summary(source: str, *, include_icc: bool) -> str:

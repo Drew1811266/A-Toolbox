@@ -158,7 +158,7 @@ h1 { margin: 0; font-size: clamp(2.25rem, 3.8vw, 3.4rem); line-height: 1.04; fon
 .tone-video { color: #3d6082; background: #e5edf6; }
 .tone-document { color: #8b5736; background: #f2e8db; }
 .tone-text { color: #705088; background: #f0e9f4; }
-.tone-mixed, .tone-other { color: #386a68; background: #e1eeeb; }
+.tone-mixed, .tone-other, .tone-url { color: #386a68; background: #e1eeeb; }
 .task-label, .route, .from, .to, .description, .task-label strong { display: block; min-width: 0; }
 .task-label strong { font-weight: 650; line-height: 1.3; font-size: 1rem; letter-spacing: -.02em; }
 .description { color: var(--muted); font-size: .84rem; line-height: 1.4; margin-top: .27rem; }
@@ -211,6 +211,10 @@ code, pre { font-family: Consolas, "Liberation Mono", monospace; font-size: .88e
 .glyph-audio i::after { right: -.3rem; top: 12%; bottom: 12%; }
 .glyph-video i { width: 1.12rem; height: .91rem; border: 1.5px solid; border-radius: .16rem; }
 .glyph-video i::after { content: ""; left: 36%; top: 24%; border-left: .33rem solid currentColor; border-top: .19rem solid transparent; border-bottom: .19rem solid transparent; }
+.glyph-url i { width: .48rem; height: 1.2rem; transform: rotate(45deg); }
+.glyph-url i::before, .glyph-url i::after { content: ""; left: 0; width: 100%; height: .7rem; border: 1.5px solid; border-radius: .3rem; }
+.glyph-url i::before { top: 0; }
+.glyph-url i::after { bottom: 0; }
 .glyph-document i, .glyph-other i { width: .84rem; height: 1.08rem; border: 1.5px solid; border-radius: .13rem; }
 .glyph-document i::after { content: ""; inset: 37% 15% 24%; border-block: 1.5px solid; }
 .glyph-other i::after { content: ""; inset: 0 0 auto auto; width: .24rem; height: .24rem; border-left: 1.5px solid; border-bottom: 1.5px solid; }

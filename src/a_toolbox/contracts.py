@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Any
 
+DEFAULT_MAX_DOWNLOAD_BYTES = 160 * 1024 * 1024
+
 
 class ToolError(Exception):
     def __init__(
@@ -38,6 +40,7 @@ class WorkerContext:
     speech_model: str | None = None
     matting_model: str | None = None
     narration_model: str | None = None
+    max_download_bytes: int = DEFAULT_MAX_DOWNLOAD_BYTES
 
 
 @dataclass(frozen=True)
@@ -73,6 +76,19 @@ RESULT_SCHEMA = {
             "type": "object",
             "required": ["name", "version"],
             "properties": {"name": {"type": "string"}, "version": {"type": "string"}},
+        },
+    },
+}
+
+URL_RESULT_SCHEMA = {
+    **RESULT_SCHEMA,
+    "properties": {
+        **RESULT_SCHEMA["properties"],
+        "source": {
+            "type": "object",
+            "required": ["url"],
+            "properties": {"url": {"type": "string", "format": "uri"}},
+            "additionalProperties": False,
         },
     },
 }
