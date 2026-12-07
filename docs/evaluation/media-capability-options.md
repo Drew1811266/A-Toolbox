@@ -56,3 +56,5 @@ Bundling all weights with the installer would simplify a first run on a disconne
 | Narration samples with names, numbers, punctuation and long sentences | Listener intelligibility, pronunciation, missing or repeated words, clipping and generation time per minute of produced speech. Independently open the WAV and verify its reported properties. |
 
 The four implemented tasks cover hard cuts, English subtitles, portrait/product cutouts and English narration. Further candidates that reuse these outputs include a shot contact sheet, transcript search returning playback times and a silence report for editors. [Spoken-video results](spoken-video.md) · [Matting results](matting.md) · [Narration results](narration.md)
+
+The video download evaluation compares open-source engines for bringing a single website video into this workflow. It records the results for YouTube, Instagram and TikTok and the criteria for listing each site in the Task library. [Video download evaluation](video-download.md)
