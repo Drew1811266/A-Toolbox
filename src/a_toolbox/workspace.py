@@ -15,6 +15,7 @@ import anyio
 from filelock import FileLock, Timeout
 
 from .contracts import ToolError
+from .html_assets import validate_asset_names
 
 STAGING = ".a-toolbox-staging"
 
@@ -170,9 +171,8 @@ class Workspace:
                 if folder.exists():
                     shutil.rmtree(owned_dir(folder, self.root))
 
-    def _copy_source(self, job, relative, max_input, stop):
-        source = self.root / job.relative_source
-        with source.open("rb") as src, job.source.open("xb") as dst:
+    def _copy_file(self, relative, source, destination, max_input, stop):
+        with source.open("rb") as src, destination.open("xb") as dst:
             before = os.fstat(src.fileno())
             verified = self.source_path(relative)
             if (
@@ -201,7 +201,7 @@ class Workspace:
                     )
                 dst.write(block)
             if stop.is_set():
-                return
+                return size
             after = os.fstat(src.fileno())
             if size != before.st_size or after.st_mtime_ns != before.st_mtime_ns:
                 raise ToolError(
@@ -209,22 +209,48 @@ class Workspace:
                     "The source changed while it was being read.",
                     retryable=True,
                 )
+            return size
+
+    def _copy_sources(self, job, relative, max_input, stop, assets=()):
+        source = self.root / job.relative_source
+        remaining = max_input - self._copy_file(
+            relative, source, job.source, max_input, stop
+        )
+        for name in assets:
+            if stop.is_set():
+                break
+            relative_asset = (source.parent / name).relative_to(self.root).as_posix()
+            asset = self.source_path(relative_asset)
+            if not asset.is_relative_to(source.parent):
+                raise ToolError(
+                    "outside_workspace",
+                    "An asset resolves outside the HTML file's directory.",
+                )
+            destination = job.folder / "assets" / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            remaining -= self._copy_file(
+                relative_asset, asset, destination, remaining, stop
+            )
 
     @contextmanager
     def job(self, relative: str, max_input: int):
         with self._reserve(relative) as job:
-            self._copy_source(job, relative, max_input, Event())
+            self._copy_sources(job, relative, max_input, Event())
             yield job
 
     @asynccontextmanager
-    async def prepare(self, relative: str | None, max_input: int):
+    async def prepare(self, relative: str | None, max_input: int, *, assets=()):
+        if assets:
+            validate_asset_names(assets)
         with self._reserve(relative) as job:
             if relative is None:
                 yield job
                 return
             stop = Event()
             copying = asyncio.create_task(
-                asyncio.to_thread(self._copy_source, job, relative, max_input, stop)
+                asyncio.to_thread(
+                    self._copy_sources, job, relative, max_input, stop, assets
+                )
             )
             try:
                 await asyncio.shield(copying)

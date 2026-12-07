@@ -11,6 +11,7 @@ A-Toolbox lets an AI agent transform files in one local workspace or download a 
 | `audio_trim(path, start_ms, end_ms)` | Mono or stereo PCM WAV or MP3 | A 16-bit PCM WAV at the decoded sample rate. The start is inclusive and the end is exclusive. |
 | `text_to_speech(path, voice="heart")` | UTF-8 English text file, up to 2,000 characters | A 24 kHz, mono, 16-bit PCM WAV. Choose the Heart or Michael preset and pass the returned file to trimming or subtitles. |
 | `video_download(url)` | HTTPS link to one public YouTube video | A single SDR H.264 MP4 with its original audio in AAC when present. Requires internet access. |
+| `html_render_video(path, duration_ms, width?, height?, fps?, assets?)` | Local HTML or HTM animation and its listed assets | A silent H.264 MP4. Set the viewport and frame rate, then use the returned path with `video_frame`. |
 | `video_convert(path, target_format)` | Self-contained, nonfragmented MP4 or MOV with one SDR H.264 video stream and optional AAC audio | MP4 ↔ MOV by stream copy. The encoded picture and sound retain their timing. Extra tracks or unsupported playback metadata produce an error. |
 | `video_frame(path, time_ms)` | H.264 video in MP4 | A PNG of the first displayed frame at or after the requested offset from the first frame. Returns its actual timestamp. |
 | `video_detect_cuts(path)` | H.264 video in MP4 | A JSON list of hard cuts. Each entry gives the first frame of the incoming shot and a timestamp you can pass to `video_frame`. An uninterrupted shot produces an empty list. |
@@ -40,7 +41,7 @@ Pillow supplies image resizing and conversion. Audio and video processing need m
 For a downloaded release wheel, activate a Python virtual environment and run these commands from the wheel’s directory. The catalog opens for the selected asset workspace. An offline installation can add `--no-index --find-links /path/to/wheelhouse` to the install command when the dependency wheels are available locally.
 
 ```sh
-python -m pip install "./a_toolbox-0.5.0-py3-none-any.whl[image,documents]"
+python -m pip install "./a_toolbox-0.6.0-py3-none-any.whl[image,documents]"
 python -m a_toolbox tasks --workspace /path/to/assets
 ```
 
@@ -57,6 +58,30 @@ Open this repository as a trusted project in your existing Codex app. The projec
 Try asking, “Take the frame at 12 seconds from `tests/fixtures/assets/numbered.mp4`, then resize that frame to 640 pixels on its longest edge. Give me the final path.” The first call returns an `output.path` like `exports/<job-id>/numbered.png`. The agent supplies that exact string as `path` to `image_resize`. The fixture produces a 640 × 360 PNG of frame 300.
 
 Other local MCP hosts can launch `a-toolbox serve --workspace /absolute/path/to/assets`. Launch from the configured project directory or pass an absolute `--config` path. Install with `python -m pip install -e ".[image,documents]"` if using a Python virtual environment directly. `toolbox_status` is always available. MCP advertises the export tools that are ready at server startup.
+
+## Render HTML to MP4
+
+Install the `html` extra, a Chromium browser, and FFmpeg with ffprobe and the libx264 encoder. From a checkout, run
+
+```sh
+uv sync --locked --inexact --extra html
+uv run --no-sync python -m playwright install chromium
+uv run --no-sync a-toolbox tasks
+```
+
+For a wheel, add `html` to the extras in the installation command above, then run `python -m playwright install chromium`. To use an existing compatible browser, set `engines.chromium` to its executable in the operator configuration. If your configuration explicitly lists providers, include `"html"`. Once set up, the render runs locally. Refresh the catalog or reconnect the MCP host to see the tool. [Browser installation](https://playwright.dev/python/docs/browsers)
+
+On Linux, run the browser as a regular user with Chromium sandbox support. For a container, Playwright documents a compatible user and seccomp configuration. [Container setup](https://playwright.dev/docs/docker)
+
+Try `html_render_video` with the following arguments from this repository. Pass the resulting `output.path` to `video_frame` with `time_ms=1500` to inspect the midpoint. [Example HTML](examples/html-animation/timing.html)
+
+```json
+{"path":"examples/html-animation/timing.html","duration_ms":3000,"width":1280,"height":720,"fps":30}
+```
+
+Use UTF-8 HTML with inline CSS and JavaScript. For neighboring files, add `"assets":["styles/main.css","motion.js","images/logo.png"]` and reference those same paths in the page. Filenames are relative to the HTML directory, including resources used by a stylesheet. List up to 64 CSS, JS, PNG, JPEG, WebP, SVG, WOFF or WOFF2 files. Use still artwork and bundle fonts when the result needs a specific typeface. The HTML and listed assets share the workspace input byte limit. Remote resources and interactive input are outside this export profile.
+
+CSS and Web Animations use the requested frame time. For a procedural JavaScript or Canvas scene, implement `window.renderFrame = (timeMs) => { /* draw this instant */ }`. Render one frame for each timestamp below `duration_ms`; a partial final interval rounds up to the next frame boundary. The default is 1280 × 720 at 30 fps. The tool accepts 1–60,000 ms, 1–60 fps and even dimensions from 2 to 3840 pixels, within 8,294,400 pixels and the configured pixel budget. Sound and embedded video require a separate media workflow. [Renderer evaluation](docs/evaluation/html-animation.md)
 
 ## Download a public YouTube video
 
@@ -119,7 +144,7 @@ The launch directory is the default workspace. The `serve`, `tasks` and `status`
 An optional `.a-toolbox.local.toml` in the launch directory selects providers, executables and limits. Relative executable paths in an operator-supplied config are resolved against that file's directory. Omit the `engines` section to use executables found on PATH or the standard Windows Writer installation.
 
 ```toml
-enabled = ["image", "media", "documents", "download"]
+enabled = ["image", "media", "documents", "download", "html"]
 
 [limits]
 timeout_seconds = 90
@@ -129,7 +154,7 @@ max_output_bytes = 134217728
 max_pixels = 40000000
 ```
 
-Use `engines.ffmpeg`, `engines.ffprobe`, `engines.deno`, `engines.whisper-cli` and `engines.soffice` for custom installations. Each server runs one export at a time. A concurrent request gets a retryable `busy` error. The other common error codes include `invalid_range`, `unsupported_format`, `dependency_unavailable`, `size_limit` and `timeout`. Self-contained office packages with macros, external relationships (including external hyperlinks) or linked objects receive `external_content`. Engine processing runs locally under the user's OS permissions.
+Use `engines.ffmpeg`, `engines.ffprobe`, `engines.chromium`, `engines.deno`, `engines.whisper-cli` and `engines.soffice` for custom installations. Each server runs one export at a time. A concurrent request gets a retryable `busy` error. The other common error codes include `invalid_range`, `unsupported_format`, `dependency_unavailable`, `size_limit` and `timeout`. Self-contained office packages with macros, external relationships (including external hyperlinks) or linked objects receive `external_content`. Engine processing runs locally under the user's OS permissions.
 
 ## Add a plug-in
 
@@ -149,15 +174,18 @@ On a call, the worker passes the operation, source snapshot, output path, valida
 ## Run the checks
 
 ```sh
-uv sync --locked --extra test --extra matting --extra narration --extra download
+uv sync --locked --extra test --extra matting --extra narration --extra download --extra html
 uv run --no-sync python -m pytest -q
 uv run --no-sync python tests/acceptance.py
 uv run --no-sync python tests/acceptance_conversions.py --repeats 2 --near-limits
 uv run --no-sync python tests/acceptance_download.py --setup-only
+uv run --no-sync python tests/acceptance_html.py
 ```
 
 The regular suite skips engine-dependent checks when the corresponding task is unavailable. Set `ATOOLBOX_REQUIRE_ALL=1` to require those engines and the speech recognition, narration and image models. `tests/acceptance.py` uses the project's MCP launch command and writes verified examples into this workspace's `exports/`. The conversion check uses the same launch command in a temporary workspace. It exercises each direction, chains the output into another tool and checks the source hashes. Add `--installed --with-v1` to qualify an installed wheel alongside the separately installed text-stats example. Installing Poppler's `pdftoppm` enables the page-layout comparison in the document tests. [Engine evaluation](docs/evaluation/engine-fit.md) · [Compatibility record](docs/evaluation/compatibility.md)
 
 Run `python tests/acceptance_download.py --installed` from an environment with the download and image extras, FFmpeg and Deno to exercise an installed package against the public trailer. The check follows the returned path through frame extraction and resizing. [Download qualification](docs/evaluation/video-download-release.md)
+
+Run `python tests/acceptance_html.py --installed` with the html and image extras, Chromium, FFmpeg and ffprobe to verify a local render and its midpoint frame. Add `--catalog-browser /path/to/chromium` to exercise filename search and language switching in the installed library. [HTML qualification](docs/evaluation/html-animation.md)
 
 Original code, documentation and fixtures are licensed under Apache-2.0. [License](LICENSE) · [Third-party components](THIRD_PARTY.md)

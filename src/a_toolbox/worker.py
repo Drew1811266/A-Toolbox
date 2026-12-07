@@ -8,9 +8,10 @@ import signal
 import stat
 import subprocess
 import sys
-from contextlib import suppress
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import asdict
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from .contracts import Product, ToolError, WorkerContext
 
@@ -91,6 +92,26 @@ def windows_job(pid):
         raise
 
 
+async def finish_windows_job(job):
+    import win32job
+
+    # Closing the last job handle signals termination but does not wait for
+    # Chromium's profile handles to close. Keep the handle through that wait.
+    try:
+        win32job.TerminateJobObject(job, 1)
+        clock = asyncio.get_running_loop()
+        deadline = clock.time() + 5
+        while (
+            win32job.QueryInformationJobObject(
+                job, win32job.JobObjectBasicAccountingInformation
+            )["ActiveProcesses"]
+            and clock.time() < deadline
+        ):
+            await asyncio.sleep(0.02)
+    finally:
+        job.Close()
+
+
 def check_staged_size(output_dir, max_bytes, *, recursive):
     pending = [output_dir]
     written = 0
@@ -120,6 +141,29 @@ def check_staged_size(output_dir, max_bytes, *, recursive):
             continue
 
 
+@asynccontextmanager
+async def browser_scratch():
+    import anyio
+
+    # Chromium's Unix sockets need a short path even in a deeply nested workspace.
+    temp = TemporaryDirectory(prefix="at-h-")
+    try:
+        yield temp.name
+    finally:
+        with anyio.CancelScope(shield=True):
+            clock = asyncio.get_running_loop()
+            deadline = clock.time() + 5
+            while True:
+                try:
+                    temp.cleanup()
+                    break
+                except PermissionError:
+                    # Windows can briefly retain a file lock after the job terminates.
+                    if os.name != "nt" or clock.time() >= deadline:
+                        raise
+                    await asyncio.sleep(0.05)
+
+
 async def supervise(payload, folder, timeout, max_output):
     """Contain the worker tree before releasing its stdin; close the tree on every exit."""
     import anyio
@@ -132,7 +176,19 @@ async def supervise(payload, folder, timeout, max_output):
         if os.name == "nt"
         else {"start_new_session": True}
     )
-    with result_file.open("wb") as report, log_file.open("wb") as log:
+    async with AsyncExitStack() as resources:
+        report = resources.enter_context(result_file.open("wb"))
+        log = resources.enter_context(log_file.open("wb"))
+        uses_browser = payload["handler"] in (
+            "a_toolbox.providers.html_render:run",
+            "a_toolbox.html_probe:capture",
+        )
+        if uses_browser:
+            scratch = await resources.enter_async_context(browser_scratch())
+            options["env"] = {
+                **os.environ,
+                **dict.fromkeys(("TMP", "TEMP", "TMPDIR"), scratch),
+            }
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             "-m",
@@ -144,14 +200,26 @@ async def supervise(payload, folder, timeout, max_output):
             **options,
         )
         job = None
+        browser_processes = None
         try:
             if os.name == "nt":
                 job = windows_job(process.pid)
+            elif uses_browser:
+                try:
+                    from .html_processes import PosixBrowserProcesses
+                except ImportError as exc:
+                    raise ToolError(
+                        "dependency_unavailable",
+                        "Install the html extra for Playwright.",
+                    ) from exc
+                browser_processes = PosixBrowserProcesses(process.pid)
             process.stdin.write(json.dumps(payload).encode("utf-8"))
             await process.stdin.drain()
             process.stdin.close()
             async with asyncio.timeout(timeout):
                 while True:
+                    if browser_processes is not None:
+                        browser_processes.observe()
                     # Download jobs also own the JavaScript runtime's nested scratch files.
                     check_staged_size(
                         output.parent, max_output, recursive=payload["source"] is None
@@ -176,15 +244,17 @@ async def supervise(payload, folder, timeout, max_output):
                 "Try a shorter or smaller input.",
             ) from exc
         finally:
-            if os.name == "nt":
-                if job is not None:
-                    job.Close()
-                elif process.returncode is None:
-                    process.kill()
-            else:
-                with suppress(ProcessLookupError):
-                    os.killpg(process.pid, signal.SIGKILL)
             with anyio.CancelScope(shield=True):
+                if os.name == "nt":
+                    if job is not None:
+                        await finish_windows_job(job)
+                    elif process.returncode is None:
+                        process.kill()
+                elif browser_processes is not None:
+                    await browser_processes.stop()
+                else:
+                    with suppress(ProcessLookupError):
+                        os.killpg(process.pid, signal.SIGKILL)
                 await process.wait()
     if process.returncode or result_file.stat().st_size > 262144:
         raise ToolError("worker_failed", "The conversion worker stopped unexpectedly.")

@@ -16,7 +16,7 @@
     const image = ["image_convert", "image_remove_background", "image_resize"];
     const taskCount = document.querySelectorAll(".task").length;
     change("task-search", "Mp4");
-    expect(...video, "video_download");
+    expect(...video, "video_download", "html_render_video");
     for (const term of [".mp4", "clips/rough cut.MP4"]) {
       change("task-search", term);
       expect(...video);

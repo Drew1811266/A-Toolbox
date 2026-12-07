@@ -26,7 +26,9 @@ class Limits:
 @dataclass(frozen=True)
 class Settings:
     workspace: Path
-    enabled: frozenset[str] = frozenset({"image", "media", "documents", "download"})
+    enabled: frozenset[str] = frozenset(
+        {"image", "media", "documents", "download", "html"}
+    )
     engine_paths: dict[str, str] = field(default_factory=dict)
     limits: Limits = field(default_factory=Limits)
     model_directory: Path = field(default_factory=models.default_directory)

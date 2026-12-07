@@ -6,3 +6,4 @@ recursive-include docs *.md *.html
 include docs/design/preview.py
 include examples/text-stats/pyproject.toml examples/text-stats/LICENSE
 include examples/text-stats/a_toolbox_text_stats/__init__.py examples/text-stats/a_toolbox_text_stats/provider.json
+include examples/html-animation/timing.html

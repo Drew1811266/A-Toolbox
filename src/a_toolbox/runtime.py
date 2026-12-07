@@ -84,7 +84,11 @@ class Runtime:
             async with (
                 asyncio.timeout(limits.timeout_seconds),
                 self.workspace.prepare(
-                    arguments.get("path"), limits.max_input_bytes
+                    arguments.get("path"),
+                    limits.max_input_bytes,
+                    assets=worker_arguments.get("assets", ())
+                    if row.provider.id == "html" and name == "html_render_video"
+                    else (),
                 ) as job,
             ):
                 if (

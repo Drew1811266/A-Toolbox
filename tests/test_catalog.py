@@ -8,8 +8,10 @@ from types import SimpleNamespace
 from a_toolbox.catalog import LANGUAGES, render
 from a_toolbox.messages import Message
 from a_toolbox.registry import (
+    CHROMIUM_HINT,
     DENO_HINT,
     DOWNLOAD_EXTRA_HINT,
+    HTML_EXTRA_HINT,
     Provider,
     Registry,
     Row,
@@ -52,6 +54,7 @@ def test_catalog_matches_registry(settings):
             "video_frame",
             "video_detect_cuts",
             "media_generate_subtitles",
+            "html_render_video",
             "text_to_speech",
             "document_convert",
             "document_to_pdf",
@@ -63,6 +66,7 @@ def test_catalog_matches_registry(settings):
         assert "Task library</h1>" in html
         assert set(rows.kinds["media_generate_subtitles"]) == {"audio", "video"}
         assert rows.kinds["text_to_speech"] == ["text"]
+        assert rows.kinds["html_render_video"] == ["text"]
         assert rows.kinds["video_download"] == ["url"]
         assert "max_edge_px" in html and "michael" in html
         assert "example installation" not in html
@@ -182,6 +186,8 @@ def test_language_packs_cover_builtin_copy_and_preserve_placeholders():
             "{ready} of {total} ready",
             DOWNLOAD_EXTRA_HINT,
             DENO_HINT,
+            HTML_EXTRA_HINT,
+            CHROMIUM_HINT,
         )
     )
     locale_dir = files("a_toolbox").joinpath("assets", "locales")

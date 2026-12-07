@@ -1,6 +1,7 @@
 """One catalog drives MCP discovery, human-readable status and worker selection."""
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -17,6 +18,7 @@ from . import models
 from .capabilities import Capabilities
 from .config import ENGINE_NAME, Settings
 from .contracts import ToolError
+from .html_probe import qualify as qualify_chromium
 from .messages import Message
 from .routes import EXTENSION, Route, Task, YouTubeDownloadTask, conversion_task
 
@@ -24,6 +26,10 @@ DOWNLOAD_EXTRA_HINT = (
     "Install the download extra for yt-dlp and its matching EJS package."
 )
 DENO_HINT = "Install Deno 2.3 or later or set engines.deno."
+HTML_EXTRA_HINT = "Install the html extra for Playwright."
+CHROMIUM_HINT = (
+    "Install Playwright Chromium or set engines.chromium to a working Chromium browser."
+)
 MATTING_EXTRA_HINT = "Install the matting extra for Pillow, NumPy and ONNX Runtime."
 NARRATION_EXTRA_HINT = (
     "Install or repair the narration extra for the local speech synthesizer."
@@ -256,6 +262,50 @@ def builtins():
         "H.264 MP4",
         {"url": ("mp4", "video/mp4")},
     )
+    viewport_dimension = {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 3840,
+        "multipleOf": 2,
+    }
+    html = Task(
+        "html_render_video",
+        "Render an HTML animation",
+        "Render a local HTML animation to a silent MP4 at a fixed frame rate.",
+        "Local HTML animation",
+        "H.264 MP4",
+        dict.fromkeys(("html", "htm"), ("mp4", "video/mp4")),
+        {
+            "duration_ms": {
+                **integer("Animation duration in milliseconds.", 1),
+                "maximum": 60_000,
+            },
+            "fps": {
+                **integer("Output frames per second.", 1),
+                "maximum": 60,
+                "default": 30,
+            },
+            "width": {
+                **viewport_dimension,
+                "default": 1280,
+                "description": "Even viewport width in pixels.",
+            },
+            "height": {
+                **viewport_dimension,
+                "default": 720,
+                "description": "Even viewport height in pixels.",
+            },
+            "assets": {
+                "type": "array",
+                "minItems": 0,
+                "maxItems": 64,
+                "uniqueItems": True,
+                "items": {"type": "string", "minLength": 1, "maxLength": 512},
+                "description": "Local asset paths relative to the HTML file's directory. Use forward slashes.",
+            },
+        },
+        ["duration_ms"],
+    )
     cuts = Task(
         "video_detect_cuts",
         "Find video cuts",
@@ -329,6 +379,7 @@ def builtins():
             [doc, conversion_task("document_convert")],
         ),
         Provider("download", "a_toolbox.providers.video_download:run", [download]),
+        Provider("html", "a_toolbox.providers.html_render:run", [html]),
     ]
 
 
@@ -592,6 +643,9 @@ class Registry:
         elif provider == "download":
             if hint := self._download_setup(declaration, settings):
                 return missing(task_names, hint)
+        elif provider == "html":
+            if hint := self._html_setup(settings):
+                return missing(task_names, hint)
         elif provider == "media":
             names = task_names - {"text_to_speech"}
             try:
@@ -643,11 +697,26 @@ class Registry:
             self.versions[name] = version[2]
 
     def _ffmpeg_table(self, engine, kind):
-        values = self._native.ffmpeg_table(
-            self.engines[engine], self.versions[engine], kind + "s"
-        )
+        exe, build = self.engines[engine], self.versions[engine]
+        if kind in ("input_protocol", "output_protocol"):
+            values = self._native.ffmpeg_protocols(exe, build)[kind]
+        else:
+            values = self._native.ffmpeg_table(exe, build, kind + "s")
         self.capabilities.update(f"{engine}.{kind}.{value}" for value in values)
         return values
+
+    def _require_ffmpeg(self, requirements):
+        missing = [
+            f"{engine}.{kind}.{name}"
+            for (engine, kind), names in requirements.items()
+            for name in sorted(names - self._ffmpeg_table(engine, kind))
+        ]
+        if missing:
+            return Message(
+                "Install a build with the following capabilities: {capabilities}.",
+                capabilities=", ".join(missing),
+            )
+        return None
 
     def _ffmpeg_setup(self, settings, names, directed):
         if hint := self._ffmpeg_binaries(settings):
@@ -753,42 +822,94 @@ class Registry:
         if hint := self._ffmpeg_binaries(settings):
             return hint
         # The verifier reopens the MOV container and decodes both tracks to the null muxer.
-        required = {
-            ("ffmpeg", "decoder"): {"h264", "aac"},
-            ("ffmpeg", "demuxer"): {"mov"},
-            ("ffprobe", "demuxer"): {"mov"},
-            ("ffmpeg", "muxer"): {"null"},
-            ("ffmpeg", "encoder"): {"wrapped_avframe", "pcm_s16le"},
-            # The default graphs pass video through and convert planar AAC samples to s16.
-            ("ffmpeg", "filter"): {
-                "buffer",
-                "null",
-                "buffersink",
-                "abuffer",
-                "anull",
-                "aresample",
-                "aformat",
-                "abuffersink",
-            },
-        }
-        missing = []
-        for (engine, kind), names in required.items():
-            for name in sorted(names - self._ffmpeg_table(engine, kind)):
-                missing.append(f"{engine}.{kind}.{name}")
-        for engine in ("ffmpeg", "ffprobe"):
-            try:
-                protocols = probe(self.engines[engine], "-hide_banner", "-protocols")
-            except (OSError, subprocess.SubprocessError):
-                protocols = ""
-            inputs, _, outputs = protocols.partition("Input:")[2].partition("Output:")
-            if "file" not in inputs.split():
-                missing.append(f"{engine}.input_protocol.file")
-            if engine == "ffmpeg" and "pipe" not in outputs.split():
-                missing.append("ffmpeg.output_protocol.pipe")
-        if missing:
+        return self._require_ffmpeg(
+            {
+                ("ffmpeg", "decoder"): {"h264", "aac"},
+                ("ffmpeg", "demuxer"): {"mov"},
+                ("ffprobe", "demuxer"): {"mov"},
+                ("ffmpeg", "muxer"): {"null"},
+                ("ffmpeg", "encoder"): {"wrapped_avframe", "pcm_s16le"},
+                # The default graphs pass video through and convert planar AAC samples to s16.
+                ("ffmpeg", "filter"): {
+                    "buffer",
+                    "null",
+                    "buffersink",
+                    "abuffer",
+                    "anull",
+                    "aresample",
+                    "aformat",
+                    "abuffersink",
+                },
+                ("ffmpeg", "input_protocol"): {"file"},
+                ("ffmpeg", "output_protocol"): {"pipe"},
+                ("ffprobe", "input_protocol"): {"file"},
+            }
+        )
+
+    def _html_setup(self, settings):
+        try:
+            version = metadata.version("playwright")
+            if os.name == "posix" and metadata.version("psutil") != "7.2.2":
+                return HTML_EXTRA_HINT
+        except metadata.PackageNotFoundError:
+            return HTML_EXTRA_HINT
+        if version != "1.65.3":
+            return HTML_EXTRA_HINT
+        executable = None
+        if "chromium" in settings.engine_paths:
+            executable = settings.executable("chromium")
+            if not executable:
+                return CHROMIUM_HINT
+        try:
+            browser = qualify_chromium(executable)
+        except ToolError as exc:
+            return (
+                HTML_EXTRA_HINT
+                if exc.code == "dependency_unavailable"
+                else CHROMIUM_HINT
+            )
+        except (OSError, subprocess.SubprocessError):
+            return CHROMIUM_HINT
+        self.versions.update({"Playwright": version, "Chromium": browser.version})
+        self.engines["chromium"] = browser.properties["executable"]
+        if hint := self._ffmpeg_binaries(settings):
+            return hint
+        if hint := self._require_ffmpeg(
+            {
+                ("ffmpeg", "demuxer"): {"image2pipe"},
+                ("ffmpeg", "decoder"): {"png"},
+                ("ffmpeg", "encoder"): {"libx264"},
+                ("ffmpeg", "muxer"): {"mp4"},
+                ("ffmpeg", "filter"): {
+                    "buffer",
+                    "null",
+                    "scale",
+                    "format",
+                    "buffersink",
+                },
+                # The faststart pass rereads the output file to move the movie header.
+                ("ffmpeg", "input_protocol"): {"pipe", "file"},
+                ("ffmpeg", "output_protocol"): {"file"},
+                ("ffprobe", "demuxer"): {"mov"},
+                ("ffprobe", "decoder"): {"h264"},
+                ("ffprobe", "input_protocol"): {"file"},
+            }
+        ):
+            return hint
+        # Some libx264 builds accept high-bit-depth input only.
+        try:
+            encoder = probe(
+                self.engines["ffmpeg"], "-hide_banner", "-h", "encoder=libx264"
+            )
+        except (OSError, subprocess.SubprocessError):
+            encoder = ""
+        formats = re.search(
+            r"(?m)^\s*Supported pixel formats:[ \t]*([^\r\n]*)", encoder
+        )
+        if not formats or "yuv420p" not in formats[1].split():
             return Message(
                 "Install a build with the following capabilities: {capabilities}.",
-                capabilities=", ".join(missing),
+                capabilities="ffmpeg.encoder.libx264.yuv420p",
             )
         return None
 

@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+from dataclasses import replace
 from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -15,6 +16,7 @@ from a_toolbox.messages import Message
 from a_toolbox.registry import (
     DOWNLOAD_EXTRA_HINT,
     Provider,
+    Registry,
     Row,
     Task,
     builtins,
@@ -134,6 +136,65 @@ def test_local_browser_filters_and_disclosures(check_browser):
         Path(__file__).with_name("catalog_interactions.js").read_text(encoding="utf-8")
     )
     check_browser(page, checks)
+
+
+def test_html_animation_search_and_setup_in_each_language(
+    check_browser, settings, tmp_path
+):
+    registry = Registry(
+        replace(
+            settings,
+            enabled=frozenset({"html"}),
+            engine_paths={"chromium": str(tmp_path / "missing-chromium")},
+        )
+    )
+    check_browser(
+        render(registry),
+        """
+      try {
+        const change = (id, value) => {
+          const el = document.getElementById(id);
+          el.value = value;
+          el.dispatchEvent(new Event(id === "task-search" ? "input" : "change"));
+        };
+        const task = document.querySelector('[data-operation="html_render_video"]');
+        if (!task) throw Error("The HTML renderer is missing from the library");
+        change("file-type", "text");
+        change("availability", "Ready");
+        if (!task.hidden) throw Error("Missing dependency reported as ready");
+        change("availability", "Needs setup");
+        for (const name of ["scenes/opening credits.HTML", ".htm"]) {
+          change("task-search", name);
+          const visible = document.querySelectorAll(".task:not([hidden])");
+          if (visible.length !== 1 || visible[0] !== task) throw Error("Input lookup: " + name);
+        }
+        task.querySelector("summary").click();
+        const params = Array.from(task.querySelectorAll(".parameters dt code"), el => el.textContent);
+        for (const name of ["path", "duration_ms", "fps", "width", "height", "assets"]) {
+          if (!params.includes(name)) throw Error("Missing agent parameter: " + name);
+        }
+        const hints = new Set();
+        for (const [locale, query, silent] of [
+          ["en", "animation", "silent"], ["zh-Hans", "动画", "无声"],
+          ["es", "animación", "sin audio"], ["fr", "animation", "sans son"],
+          ["ja", "アニメーション", "無音"], ["ko", "애니메이션", "무음"],
+        ]) {
+          change("language", locale);
+          change("task-search", query);
+          if (task.hidden || !task.querySelector(".description").innerText.includes(silent))
+            throw Error(locale + " local animation search or silent output description");
+          if (!task.querySelector(".from").innerText.includes("HTML") || !task.querySelector(".to").innerText.includes("MP4"))
+            throw Error(locale + " input and output labels");
+          const hint = task.querySelector(".remedy").innerText;
+          if (!hint.includes("Playwright") || task.querySelector('[data-i18n][lang="en"]'))
+            throw Error(locale + " untranslated task details or setup hint: " + hint);
+          hints.add(hint);
+        }
+        if (hints.size !== 6) throw Error("Setup instructions fell back to English");
+        document.documentElement.dataset.check = "passed";
+      } catch (e) { document.documentElement.dataset.check = e.message; }
+    """,
+    )
 
 
 def test_offline_language_preference_on_reopen_and_when_storage_is_blocked(

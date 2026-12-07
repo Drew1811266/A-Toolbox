@@ -1,4 +1,8 @@
-# YouTube download pilot
+# HTML animation export
+
+Deliver `html_render_video` using the existing workspace and export flow. The release plan specifies the inputs, renderer, catalog and installed-package checks. Record the result of each segment in the engine evaluation. [Release plan](../docs/superpowers/plans/2026-12-07-html-animation.md) · [Evaluation](../docs/evaluation/html-animation.md)
+
+## Previous YouTube download pilot
 
 Implement the approved URL-download evaluation as a first-party, optional tool. A public, individual YouTube video with a compatible progressive MP4 can become an ordinary workspace export. Instagram and TikTok require their own successful transfer before joining the catalog. [Evaluation and acceptance criteria](../docs/evaluation/video-download.md)
 

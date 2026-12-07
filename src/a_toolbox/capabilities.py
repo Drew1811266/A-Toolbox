@@ -46,6 +46,20 @@ class Capabilities:
             self._cache[key] = names
         return self._cache[key]
 
+    def ffmpeg_protocols(self, executable, build):
+        key = (binary_key(executable, build), "protocols")
+        if key not in self._cache:
+            try:
+                output = self.probe(executable, "-hide_banner", "-protocols")
+            except (OSError, subprocess.SubprocessError):
+                output = ""
+            inputs, _, outputs = output.partition("Input:")[2].partition("Output:")
+            self._cache[key] = {
+                "input_protocol": set(inputs.split()),
+                "output_protocol": set(outputs.split()),
+            }
+        return self._cache[key]
+
     def pillow(self, version):
         key = (binary_key(sys.executable, version), "pillow")
         if key not in self._cache:

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1280, initial-scale=1">
+  <title>Three timing curves</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 1280px; height: 720px; margin: 0; overflow: hidden; }
+    body { font-family: "Segoe UI", Arial, sans-serif; background: #14262c; color: #faf6e9; }
+    #stage { position: relative; width: 1280px; height: 720px; padding: 64px 80px; }
+    h1 { margin: 0; font-size: 76px; line-height: 1.12; font-weight: 600; letter-spacing: -3px; }
+    p { margin: 15px 0 0; font-size: 26px; color: #bcd0ce; }
+    .tracks { position: absolute; top: 248px; left: 80px; right: 80px; }
+    .track { display: grid; grid-template-columns: 230px 1fr; height: 111px; align-items: center; border-top: 1px solid #40575c; }
+    .label { font-size: 32px; letter-spacing: -.6px; font-weight: 500; }
+    .rail { position: relative; width: 100%; height: 1px; background: #65797b; }
+    .rail::after { content: ""; position: absolute; right: 0; top: -7px; width: 2px; height: 15px; background: #a3b2b0; }
+    .marker { position: absolute; top: -15px; left: 0; width: 30px; height: 30px; border-radius: 50%; z-index: 1; animation: travel 3s linear both; }
+    .linear { background: #ffba76; }
+    .ease-in { background: #73ded5; animation-timing-function: ease-in; }
+    .ease-out { background: #f79fb6; animation-timing-function: ease-out; }
+    @keyframes travel { from { transform: translateX(0); } to { transform: translateX(860px); } }
+    .scale { display: flex; justify-content: space-between; margin-left: 230px; padding-top: 16px; border-top: 1px solid #40575c; font-size: 20px; color: #bcd0ce; }
+  </style>
+</head>
+<body>
+  <main id="stage">
+    <h1>Three timing curves</h1>
+    <p>Each marker travels the same distance in three seconds.</p>
+    <div class="tracks">
+      <div class="track"><span class="label">Linear</span><div class="rail"><div class="marker linear"></div></div></div>
+      <div class="track"><span class="label">Ease in</span><div class="rail"><div class="marker ease-in"></div></div></div>
+      <div class="track"><span class="label">Ease out</span><div class="rail"><div class="marker ease-out"></div></div></div>
+      <div class="scale"><span>Start</span><span>Finish</span></div>
+    </div>
+  </main>
+</body>
+</html>

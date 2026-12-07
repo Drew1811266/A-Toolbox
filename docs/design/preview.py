@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from a_toolbox.catalog import render
-from a_toolbox.registry import DOWNLOAD_EXTRA_HINT, Row, builtins
+from a_toolbox.registry import DOWNLOAD_EXTRA_HINT, HTML_EXTRA_HINT, Row, builtins
 
 
 def main():
@@ -18,6 +18,8 @@ def main():
             )
         elif provider.id == "download":
             state, hint = "Needs setup", DOWNLOAD_EXTRA_HINT
+        elif provider.id == "html":
+            state, hint = "Needs setup", HTML_EXTRA_HINT
         for task in provider.tasks:
             rows.append(Row(provider, task, state, hint))
     page = render(SimpleNamespace(rows=rows, issues=[]), preview=True)
