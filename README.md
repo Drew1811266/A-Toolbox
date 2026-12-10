@@ -1,6 +1,8 @@
 # A-Toolbox
 
-A-Toolbox lets an AI agent inspect, search and transform files in one local workspace, or download a public video into it. The agent calls a named MCP tool and receives a path it can pass to another tool. Originals stay in place. Every successful export creates a new file under `exports/`.
+A-Toolbox is an extensible Model Context Protocol (MCP) server that lets AI agents inspect, search, and transform images, audio, video, and documents in a local workspace.
+
+Agents can also download a public video into the workspace. Each export creates a new file under `exports/` and returns a path the agent can pass to another tool. Originals stay in place.
 
 | Task | Input | Result |
 | --- | --- | --- |
