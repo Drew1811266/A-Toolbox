@@ -37,7 +37,18 @@ class Bundle:
     files: tuple[Weights, ...]
 
 
+class TessdataWeights(Weights):
+    @property
+    def url(self):
+        return f"https://raw.githubusercontent.com/{self.repository}/{self.revision}/{self.filename}"
+
+
 SPEECH_PACKS = {
+    "whisper-small-q5_1": Weights(
+        "ggml-small-q5_1.bin",
+        190_085_487,
+        "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+    ),
     "whisper-base-q5_1": Weights(
         "ggml-base-q5_1.bin",
         59_707_625,
@@ -52,11 +63,47 @@ SPEECH_PACKS = {
 DEFAULT = "whisper-base-q5_1"
 MATTING_MODEL = "birefnet-lite-matting-768"
 NARRATION_MODEL = "kokoro-en-v1-q8"
+VISUAL_MODEL = "siglip2-base-int8"
+OCR_MODEL = "tesseract-eng-fast"
+VISUAL_REVISION = "dedd1e35000301332db9d8d769b3c0f9d5af72ad"
 NARRATION_REVISION = "1939ad2a8e416c0acfeecc08a694d14ef25f2231"
 VOICES = {"heart": "voices/af_heart.bin", "michael": "voices/am_michael.bin"}
 DEFAULT_VOICE = "heart"
 PACKS = {
     **SPEECH_PACKS,
+    OCR_MODEL: TessdataWeights(
+        "eng.traineddata",
+        4_113_088,
+        "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+        "tesseract-ocr/tessdata_fast",
+        "87416418657359cb625c412a48b6e1d6d41c29bd",
+    ),
+    VISUAL_MODEL: Bundle(
+        "siglip2-base-int8.zip",
+        412_363_416,
+        "3d2b01a9de9abda16d797bf8d96737419a9392ead0681fbd78d3a5fa811634c8",
+        tuple(
+            Weights(
+                name,
+                size,
+                digest,
+                "onnx-community/siglip2-base-patch16-224-ONNX",
+                VISUAL_REVISION,
+            )
+            for name, size, digest in (
+                (
+                    "onnx/model_int8.onnx",
+                    378_000_135,
+                    "bfe28fe2ccdb685874586648035ea349593e487ce33bd0939b28813681a8f167",
+                ),
+                (
+                    "tokenizer.json",
+                    34_363_039,
+                    "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322",
+                ),
+            )
+        ),
+    ),
     MATTING_MODEL: Weights(
         "birefnet-lite-matting-768-fp16.onnx",
         95_043_507,

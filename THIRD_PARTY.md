@@ -6,6 +6,9 @@ The Python package declares its dependencies and includes the task catalog. Inst
 
 | Component | Role and upstream terms |
 | --- | --- |
+| SQLite FTS5 | Local text search uses SQLite from the Python distribution. [FTS5 documentation](https://www.sqlite.org/fts5.html) · [SQLite copyright](https://www.sqlite.org/copyright.html) |
+| pypdfium2, PDFium, tesserocr and Tesseract | Optional PDF rasterization and printed English OCR. The binary distributions include separate notices for native components. [pypdfium2 licensing](https://github.com/pypdfium2-team/pypdfium2#licensing) · [tesserocr](https://github.com/sirfz/tesserocr) · [Tesseract license](https://github.com/tesseract-ocr/tesseract/blob/main/LICENSE) · [English language data](https://github.com/tesseract-ocr/tessdata_fast/tree/87416418657359cb625c412a48b6e1d6d41c29bd) |
+| SigLIP 2 and Hugging Face Tokenizers | Optional local visual retrieval. The operator installs the Apache-2.0 model and tokenizer separately. [Google model card](https://huggingface.co/google/siglip2-base-patch16-224) · [Pinned ONNX export](https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/tree/dedd1e35000301332db9d8d769b3c0f9d5af72ad) · [Tokenizers license](https://github.com/huggingface/tokenizers/blob/main/LICENSE) |
 | MCP Python SDK | Agent transport. [Upstream license](https://github.com/modelcontextprotocol/python-sdk/blob/main/LICENSE) |
 | AnyIO | Cancellation and worker cleanup. [Upstream license](https://github.com/agronholm/anyio/blob/master/LICENSE) |
 | jsonschema | Tool parameter validation. [Upstream license](https://github.com/python-jsonschema/jsonschema/blob/main/COPYING) |
@@ -30,3 +33,5 @@ The Python package declares its dependencies and includes the task catalog. Inst
 The fixture generator uses python-docx, odfpy, Pillow and an FFmpeg build with an H.264 encoder. The office fixtures request Liberation Sans by name. PDF layout testing additionally uses Poppler. [Liberation Fonts](https://github.com/liberationfonts/liberation-fonts), [Poppler](https://poppler.freedesktop.org/)
 
 The original mug fixture was rendered in Blender. The additional portrait and product reference images used to compare models are obtained separately for evaluation under the terms of their respective sources. [Mug fixture and generator](tests/fixtures/matting/README.md) · [Evaluation data and credits](docs/evaluation/matting.md)
+
+The multilingual speech evaluation used recordings from Google's FLEURS development split under CC BY 4.0. The package includes the comparison script. The recordings are obtained separately. [Pinned dataset](https://huggingface.co/datasets/google/fleurs/tree/70bb2e84b976b7e960aa89f1c648e09c59f894dd) · [Fixture selection and results](docs/evaluation/long-subtitles.md)

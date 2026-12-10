@@ -40,7 +40,7 @@ def main():
     install_cmd.add_argument(
         "--from-file",
         type=Path,
-        help="import a verified model file, or a directory of the published files for a voice pack",
+        help="import a verified model file or a directory containing the published pack members",
     )
     install_cmd.add_argument("--config", type=Path)
     args = parser.parse_args()

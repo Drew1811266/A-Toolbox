@@ -1,4 +1,8 @@
-# Public video platform expansion
+# Agent asset workflows
+
+Build the four approved workflows in the existing local MCP server. Each produces an ordinary workspace export. Verify the installed package and the six-language Task library before closing the release. [Implementation plan](../docs/superpowers/plans/2026-12-10-agent-asset-workflows.md)
+
+## Previous public video platform expansion
 
 Extend `video_download(url)` in the existing downloader. The approved evaluation defines the eligible posts, direct and split-track handling, and a complete download and downstream frame check for each advertised site. [Platform plan and release criteria](../docs/evaluation/media-platform-expansion.md)
 

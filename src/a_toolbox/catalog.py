@@ -9,6 +9,7 @@ from importlib.resources import files
 from pathlib import Path
 from string import Template
 
+from .library_tasks import FolderTask
 from .messages import Message
 
 LANGUAGES = {
@@ -27,6 +28,7 @@ INPUT_LABELS = {
     "document": "Documents",
     "text": "Text",
     "url": "Web links",
+    "folder": "Folders",
     "other": "Other files",
 }
 INPUT_EXTENSIONS = {
@@ -154,6 +156,35 @@ def video_site_list(entry):
     )
 
 
+def mode_list(entry):
+    if not entry.mode_hints:
+        return ""
+    items = []
+    for mode in entry.public()["modes"]:
+        title = {
+            "text": "Written content",
+            "visual": "Images and video frames",
+            "native": "Embedded text",
+            "ocr": "Printed English OCR",
+        }[mode["name"]]
+        hint = (
+            f'<p class="route-hint">{copy_text(mode["hint"])}</p>'
+            if mode["hint"]
+            else ""
+        )
+        items.append(
+            f'<li data-search-mode="{mode["name"]}"><b>{copy_text(title)}</b> · {copy_text(mode["state"])}{hint}</li>'
+        )
+    heading = (
+        "Search modes" if entry.task.name == "asset_search" else "Extraction methods"
+    )
+    return (
+        f'<h3 data-i18n>{heading}</h3><ul class="conversion-list">'
+        + "".join(items)
+        + "</ul>"
+    )
+
+
 def task_html(entry, index, kinds, inputs, outputs, routes):
     task = entry.task
     state = escape(entry.state)
@@ -199,6 +230,7 @@ def task_html(entry, index, kinds, inputs, outputs, routes):
           <div><dt data-i18n>Plug-in</dt><dd><code>{escape(entry.provider.id)}</code></dd></div></dl>
 {conversion_list(routes)}
 {video_site_list(entry)}
+{mode_list(entry)}
         <h3 data-i18n>Parameters</h3><dl class="parameters">{parameters}</dl>
       </div>
     </details>"""
@@ -220,6 +252,9 @@ def render(registry, *, preview=False):
         if entry.task.source_key == "url":
             inputs = ()
             kinds = ["url"]
+        elif isinstance(entry.task, FolderTask):
+            inputs = ()
+            kinds = ["folder"]
         else:
             present = {KIND_BY_EXTENSION.get(ext.lower(), "other") for ext in inputs}
             kinds = [kind for kind in INPUT_LABELS if kind in present]

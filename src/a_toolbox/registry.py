@@ -19,6 +19,7 @@ from .capabilities import Capabilities
 from .config import ENGINE_NAME, Settings
 from .contracts import ToolError
 from .html_probe import qualify as qualify_chromium
+from .library_tasks import library_tasks, sqlite_search_available
 from .messages import Message
 from .routes import EXTENSION, Route, Task, VideoDownloadTask, conversion_task
 from .video_urls import QUALIFIED_SITES, SITE_NAMES
@@ -86,6 +87,7 @@ class Row:
     available: InitVar[set[str] | None] = None
     routes: tuple[RouteStatus, ...] = field(init=False)
     site_hints: dict[str, str] = field(default_factory=dict, kw_only=True)
+    mode_hints: dict[str, str] = field(default_factory=dict, kw_only=True)
 
     def __post_init__(self, available):
         directions = []
@@ -190,6 +192,17 @@ class Row:
         }
         if task.routes:
             data["routes"] = [r.public() for r in self.routes]
+        if self.mode_hints:
+            data["modes"] = [
+                {
+                    "name": mode,
+                    "state": "Needs setup"
+                    if hint and self.state == "Ready"
+                    else self.state,
+                    "hint": hint or self.hint,
+                }
+                for mode, hint in self.mode_hints.items()
+            ]
         if self.site_hints:
             data["sites"] = [
                 {
@@ -338,17 +351,17 @@ def builtins():
     )
     subtitles = Task(
         "media_generate_subtitles",
-        "Generate English subtitles",
-        "Transcribe English speech into editable, timed subtitles. Up to three minutes of audio.",
+        "Generate multilingual subtitles",
+        "Create editable subtitles for up to 30 minutes of English, Chinese, Spanish, French, Japanese or Korean speech.",
         "PCM WAV, MP3 or H.264 MP4 with AAC or MP3 audio",
         "SubRip (SRT)",
         dict.fromkeys(("wav", "mp3", "mp4"), ("srt", "application/x-subrip")),
         {
             "language": {
                 "type": "string",
-                "enum": ["en"],
+                "enum": ["en", "zh", "es", "fr", "ja", "ko"],
                 "default": "en",
-                "description": "Spoken language. English is currently supported.",
+                "description": "Spoken language of the recording. The default is English.",
             }
         },
     )
@@ -402,6 +415,7 @@ def builtins():
         ),
         Provider("download", "a_toolbox.providers.video_download:run", [download]),
         Provider("html", "a_toolbox.providers.html_render:run", [html]),
+        Provider("library", "a_toolbox.providers.library:run", library_tasks()),
     ]
 
 
@@ -524,6 +538,8 @@ class Registry:
         self._native = Capabilities(probe)
         self.issues = []
         self.rows = []
+        self.search_modes = {}
+        self.extraction_modes = {}
         self.download_hints = {
             site: "" for site in SITE_NAMES if site in settings.download_sites
         }
@@ -613,7 +629,20 @@ class Registry:
                 if site_hints:
                     task.input_label = _site_label(site_hints)
                 self.rows.append(
-                    Row(p, task, state, hint, self.capabilities, site_hints=site_hints)
+                    Row(
+                        p,
+                        task,
+                        state,
+                        hint,
+                        self.capabilities,
+                        site_hints=site_hints,
+                        mode_hints={
+                            "asset_search": self.search_modes,
+                            "document_extract": self.extraction_modes,
+                        }.get(task.name, {})
+                        if p.id == "library"
+                        else {},
+                    )
                 )
         self.ready = {row.task.name: row for row in self.rows if row.state == "Ready"}
 
@@ -672,6 +701,8 @@ class Registry:
                         [task.name for task in declaration.tasks if task.routes],
                         "Configure a LibreOffice Writer executable.",
                     )
+        elif provider == "library":
+            return self._library_setup(settings)
         elif provider == "download":
             if hint := self._download_setup(declaration, settings):
                 return missing(task_names, hint)
@@ -709,6 +740,73 @@ class Registry:
                     )
                 self.engines[engine] = executable
         return {}
+
+    def _library_setup(self, settings):
+        states = {}
+        ocr = models.PACKS[models.OCR_MODEL]
+        path = settings.model_directory / ocr.filename
+        self.ocr_model = None
+        self.extraction_modes = {"native": "", "ocr": ""}
+        if not all(
+            util.find_spec(module) for module in ("PIL", "tesserocr", "pypdfium2")
+        ):
+            self.extraction_modes["ocr"] = "Install the ocr extra for scanned PDFs."
+        elif not models.verified(path, ocr):
+            self.extraction_modes["ocr"] = Message(
+                "Install verified weights with a-toolbox models install {model}.",
+                model=models.OCR_MODEL,
+            )
+        else:
+            self.ocr_model = path
+            self.versions["ocr_model"] = models.OCR_MODEL
+        pack = models.PACKS[models.VISUAL_MODEL]
+        visual = settings.model_directory / pack.filename
+        self.visual_model = None
+        self.visual_hint = ""
+        if not all(
+            util.find_spec(module)
+            for module in ("PIL", "numpy", "onnxruntime", "tokenizers")
+        ):
+            self.visual_hint = (
+                "Install the visual extra for local image and video search."
+            )
+        elif not models.verified(visual, pack):
+            self.visual_hint = Message(
+                "Install verified weights with a-toolbox models install {model}.",
+                model=models.VISUAL_MODEL,
+            )
+        else:
+            self.visual_model = visual
+            self.versions["visual_model"] = models.VISUAL_MODEL
+        self.search_modes = {"text": "", "visual": self.visual_hint}
+        if not sqlite_search_available():
+            self.search_modes["text"] = "Use a Python build with SQLite FTS5."
+            if self.visual_hint:
+                states.update(missing(["asset_search"], self.search_modes["text"]))
+        if util.find_spec("pypdf") is None:
+            states.update(missing(["document_extract"], "Install the documents extra."))
+        for name in ("ffprobe", "ffmpeg"):
+            if name in self.versions or not (exe := settings.executable(name)):
+                continue
+            try:
+                version = probe(exe, "-version").split()
+                if len(version) >= 3 and version[:2] == [name, "version"]:
+                    self.engines[name] = exe
+                    self.versions[name] = version[2]
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+        if not (
+            "ffprobe" in self.versions
+            or util.find_spec("PIL")
+            or util.find_spec("pypdf")
+        ):
+            states.update(
+                missing(
+                    ["asset_inspect"],
+                    "Install the image or documents extra, or configure ffprobe.",
+                )
+            )
+        return states
 
     def _ffmpeg_binaries(self, settings):
         for name in ("ffmpeg", "ffprobe"):

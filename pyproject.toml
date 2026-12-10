@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "a-toolbox"
-version = "0.7.0"
+version = "0.8.0"
 description = "Local, composable asset exports for AI agents"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -23,6 +23,8 @@ image = ["Pillow>=11"]
 matting = ["Pillow>=11", "numpy>=1.24,<3", "onnxruntime==1.32.0"]
 narration = ["numpy>=1.24,<3", "onnxruntime==1.32.0", "phonemizer==3.6.0", "espeakng-loader==0.2.4"]
 documents = ["pypdf>=5", "defusedxml>=0.7"]
+ocr = ["pypdf>=5", "Pillow>=11", "pypdfium2==5.15.2", "tesserocr==2.13.0"]
+visual = ["Pillow>=11", "numpy>=1.24,<3", "onnxruntime==1.32.0", "tokenizers==0.23.2"]
 download = ["yt-dlp[default]==2026.12.6"]
 html = ["playwright==1.65.3", "psutil==7.2.2; os_name == 'posix'"]
 test = ["pytest>=8", "Pillow>=11", "pypdf>=5", "defusedxml>=0.7", "psutil>=5.9"]

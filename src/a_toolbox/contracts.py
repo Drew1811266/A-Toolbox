@@ -41,6 +41,8 @@ class WorkerContext:
     matting_model: str | None = None
     narration_model: str | None = None
     max_download_bytes: int = DEFAULT_MAX_DOWNLOAD_BYTES
+    visual_model: str | None = None
+    ocr_model: str | None = None
 
 
 @dataclass(frozen=True)

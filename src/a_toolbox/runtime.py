@@ -8,6 +8,7 @@ from jsonschema import Draft202012Validator
 
 from .config import Settings
 from .contracts import ToolError
+from .library_tasks import FolderTask
 from .registry import Registry
 from .video_urls import URL_HINT, video_post
 from .worker import supervise
@@ -65,7 +66,13 @@ class Runtime:
             )
         self._busy = True
         limits = self.settings.limits
+        timeout = (
+            limits.subtitle_timeout_seconds
+            if name == "media_generate_subtitles" and row.provider.id == "media"
+            else limits.timeout_seconds
+        )
         try:
+            folder_extensions = None
             if row.task.source_key == "url":
                 post = video_post(arguments["url"])
                 if post.site not in self.settings.download_sites:
@@ -82,6 +89,27 @@ class Runtime:
                 basename = f"{post.site}-{post.id}"
                 worker_arguments = {"url": post.url}
                 route = row.resolve("url", arguments)
+            elif isinstance(row.task, FolderTask):
+                from .providers.asset_search import TEXT_SUFFIXES
+                from .providers.visual_search import VISUAL_SUFFIXES
+
+                if hint := row.mode_hints.get(arguments.get("mode", "text")):
+                    raise ToolError(
+                        "dependency_unavailable", "This search mode needs setup.", hint
+                    )
+                source = self.workspace.source_directory(arguments["path"])
+                source_reference = {
+                    "path": source.relative_to(self.workspace.root).as_posix()
+                }
+                basename = "search-results"
+                worker_arguments = {k: v for k, v in arguments.items() if k != "path"}
+                worker_arguments["source_prefix"] = source_reference["path"]
+                folder_extensions = (
+                    VISUAL_SUFFIXES
+                    if arguments.get("mode") == "visual"
+                    else TEXT_SUFFIXES
+                )
+                route = row.resolve("folder", arguments)
             else:
                 source = self.workspace.source_path(arguments["path"])
                 source_reference = {
@@ -90,11 +118,26 @@ class Runtime:
                 basename = source.stem
                 worker_arguments = {k: v for k, v in arguments.items() if k != "path"}
                 route = row.resolve(source.suffix.lower().lstrip("."), arguments)
+                if row.provider.id == "library" and name == "document_extract":
+                    worker_arguments["source_path"] = source_reference["path"]
+                if row.provider.id == "library" and name == "asset_inspect":
+                    suffix = source.suffix[1:].lower()
+                    worker_arguments["available_tasks"] = {
+                        tool: [
+                            entry.route.target
+                            for entry in item.routes
+                            if entry.state == "Ready"
+                            and suffix in entry.route.extensions
+                        ]
+                        for tool, item in self.registry.ready.items()
+                        if tool != name
+                    }
             async with (
-                asyncio.timeout(limits.timeout_seconds),
+                asyncio.timeout(timeout),
                 self.workspace.prepare(
                     arguments.get("path"),
                     limits.max_input_bytes,
+                    folder_extensions=folder_extensions,
                     assets=worker_arguments.get("assets", ())
                     if row.provider.id == "html" and name == "html_render_video"
                     else (),
@@ -109,6 +152,8 @@ class Runtime:
                         "The source changed before it could be read.",
                         retryable=True,
                     )
+                if isinstance(row.task, FolderTask):
+                    worker_arguments["subtitle_media"] = job.subtitle_media
                 candidate = job.output_dir / ("result." + route.suffix)
                 payload = {
                     "handler": row.provider.handler,
@@ -125,6 +170,17 @@ class Runtime:
                 }
                 if source is None:
                     payload["context"]["max_download_bytes"] = limits.max_download_bytes
+                if (
+                    isinstance(row.task, FolderTask)
+                    and worker_arguments.get("mode") == "visual"
+                ):
+                    payload["context"]["visual_model"] = str(self.registry.visual_model)
+                if (
+                    row.provider.id == "library"
+                    and name == "document_extract"
+                    and self.registry.ocr_model
+                ):
+                    payload["context"]["ocr_model"] = str(self.registry.ocr_model)
                 if name == "media_generate_subtitles" and row.provider.id == "media":
                     payload["context"]["speech_model"] = str(self.registry.speech_model)
                 if name == "image_remove_background" and row.provider.id == "image":
@@ -145,7 +201,7 @@ class Runtime:
                     product = await supervise(
                         payload,
                         job.folder,
-                        limits.timeout_seconds,
+                        timeout,
                         limits.max_output_bytes,
                     )
                 if not candidate.is_file() or candidate.is_symlink():

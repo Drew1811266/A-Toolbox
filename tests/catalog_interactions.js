@@ -12,8 +12,8 @@
   };
 
   try {
-    const video = ["media_generate_subtitles", "video_convert", "video_detect_cuts", "video_frame"];
-    const image = ["image_convert", "image_remove_background", "image_resize"];
+    const video = ["asset_inspect", "media_generate_subtitles", "video_convert", "video_detect_cuts", "video_frame"];
+    const image = ["asset_inspect", "image_convert", "image_remove_background", "image_resize"];
     const taskCount = document.querySelectorAll(".task").length;
     change("task-search", "Mp4");
     expect(...video, "video_download", "html_render_video");
@@ -83,6 +83,9 @@
     change("language", "en");
     byId("reset").click();
 
+    change("file-type", "folder");
+    expect("asset_search");
+    byId("reset").click();
     change("task-search", "png");
     check(visible().split(" ").includes("video_frame"), "Find a produced format");
     change("task-search", "sample.png");
@@ -130,7 +133,7 @@
     change("task-search", "ガイド".normalize("NFD"));
     expect("notes.png");
     change("task-search", "자막".normalize("NFD"));
-    expect("media_generate_subtitles");
+    expect("media_generate_subtitles", "asset_search");
     change("task-search", "media_generate_subtitles");
     expect("media_generate_subtitles");
     change("task-search", "image d'une video");
@@ -149,7 +152,7 @@
     byId("task-search").focus();
     check(!byId("settings").open, "Settings closes when keyboard focus moves to search");
     change("language", "en");
-    check(subtitle.querySelector(".task-label strong").textContent === "Generate English subtitles", "Return to English");
+    check(subtitle.querySelector(".task-label strong").textContent === "Generate multilingual subtitles", "Return to English");
     document.documentElement.dataset.check = "passed";
   } catch (error) {
     document.documentElement.dataset.check = error.message;

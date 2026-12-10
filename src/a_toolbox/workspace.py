@@ -7,7 +7,7 @@ import shutil
 import stat
 import uuid
 from contextlib import asynccontextmanager, contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 from threading import Event
 
@@ -49,6 +49,7 @@ class Job:
     folder: Path
     source: Path | None
     relative_source: str | None
+    subtitle_media: dict[str, str] = field(default_factory=dict)
 
     @property
     def output_dir(self):
@@ -128,6 +129,28 @@ class Workspace:
     def _staging(self):
         exports = owned_dir(self.root / "exports", self.root, create=True)
         return owned_dir(exports / STAGING, self.root, create=True)
+
+    def source_directory(self, relative: str) -> Path:
+        path = Path(relative)
+        if (
+            not relative
+            or "\0" in relative
+            or path.is_absolute()
+            or PureWindowsPath(relative).anchor
+            or ".." in path.parts
+            or (os.name == "nt" and ":" in relative)
+        ):
+            raise ToolError(
+                "outside_workspace", "Supply a folder relative to the workspace."
+            )
+        directory = self.root / path
+        if directory.is_relative_to(self.root / "exports" / STAGING):
+            raise ToolError(
+                "outside_workspace", "Private staging folders cannot be searched."
+            )
+        if not directory.is_dir():
+            raise ToolError("folder_not_found", "The selected folder does not exist.")
+        return owned_dir(directory, self.root)
 
     def _recover(self, staging: Path):
         for directory in staging.iterdir():
@@ -232,6 +255,76 @@ class Workspace:
                 relative_asset, asset, destination, remaining, stop
             )
 
+    def _copy_folder(self, job, relative, remaining, stop, extensions):
+        root = self.source_directory(relative)
+        job.source.mkdir()
+        pending = [root]
+        visited = selected = 0
+        subtitles = []
+        media = {}
+        while pending and not stop.is_set():
+            parent = owned_dir(pending.pop(), root)
+            with os.scandir(parent) as entries:
+                for entry in entries:
+                    if stop.is_set():
+                        return
+                    visited += 1
+                    if visited > 10000:
+                        raise ToolError(
+                            "size_limit", "Choose a folder with at most 10,000 entries."
+                        )
+                    path = Path(entry.path)
+                    if (
+                        entry.name.startswith(".")
+                        or redirected(path)
+                        or (root == self.root and path == self.root / "exports")
+                    ):
+                        continue
+                    if entry.is_dir(follow_symlinks=False):
+                        pending.append(path)
+                        continue
+                    if not entry.is_file(follow_symlinks=False):
+                        continue
+                    suffix = path.suffix.lower()
+                    if ".srt" in extensions and suffix in {
+                        ".mp4",
+                        ".mov",
+                        ".mkv",
+                        ".webm",
+                        ".wav",
+                        ".mp3",
+                        ".flac",
+                        ".m4a",
+                        ".ogg",
+                    }:
+                        media.setdefault((parent, path.stem.casefold()), []).append(
+                            path
+                        )
+                    if suffix in extensions:
+                        if suffix == ".srt":
+                            subtitles.append(path)
+                        selected += 1
+                        if selected > 256:
+                            raise ToolError(
+                                "size_limit",
+                                "Choose a folder with at most 256 searchable files.",
+                            )
+                        destination = job.source / path.relative_to(root)
+                        destination.parent.mkdir(parents=True, exist_ok=True)
+                        remaining -= self._copy_file(
+                            path.relative_to(self.root).as_posix(),
+                            path,
+                            destination,
+                            remaining,
+                            stop,
+                        )
+        for subtitle in subtitles:
+            siblings = media.get((subtitle.parent, subtitle.stem.casefold()), [])
+            if len(siblings) == 1:
+                job.subtitle_media[subtitle.relative_to(self.root).as_posix()] = (
+                    siblings[0].relative_to(self.root).as_posix()
+                )
+
     @contextmanager
     def job(self, relative: str, max_input: int):
         with self._reserve(relative) as job:
@@ -239,18 +332,29 @@ class Workspace:
             yield job
 
     @asynccontextmanager
-    async def prepare(self, relative: str | None, max_input: int, *, assets=()):
+    async def prepare(
+        self, relative: str | None, max_input: int, *, assets=(), folder_extensions=None
+    ):
         if assets:
             validate_asset_names(assets)
-        with self._reserve(relative) as job:
+        directory = (
+            self.source_directory(relative) if folder_extensions is not None else None
+        )
+        with self._reserve(None if directory is not None else relative) as job:
             if relative is None:
                 yield job
                 return
             stop = Event()
+            if directory is None:
+                work = self._copy_sources
+                extra = assets
+            else:
+                job.source = job.folder / "collection"
+                job.relative_source = directory.relative_to(self.root).as_posix()
+                work = self._copy_folder
+                extra = folder_extensions
             copying = asyncio.create_task(
-                asyncio.to_thread(
-                    self._copy_sources, job, relative, max_input, stop, assets
-                )
+                asyncio.to_thread(work, job, relative, max_input, stop, extra)
             )
             try:
                 await asyncio.shield(copying)

@@ -96,7 +96,7 @@ def test_audio_only_subtitles(service, ext, codec):
 
 def test_language_must_be_supported(service):
     with pytest.raises(ToolError) as error:
-        invoke(service, "media_generate_subtitles", path="interview.wav", language="fr")
+        invoke(service, "media_generate_subtitles", path="interview.wav", language="de")
     assert error.value.code == "invalid_arguments"
 
 
@@ -158,7 +158,7 @@ def test_unusable_audio_never_publishes(service, kind, expected):
         name = "silence.wav"
         with wave.open(str(service.workspace.root / name), "wb") as stream:
             stream.setparams((1, 2, 8000, 0, "NONE", ""))
-            stream.writeframes(bytes(16000 * (181 if kind == "long" else 1)))
+            stream.writeframes(bytes(16000 * (1801 if kind == "long" else 1)))
     with pytest.raises(ToolError) as error:
         invoke(service, "media_generate_subtitles", path=name)
     assert error.value.code == expected

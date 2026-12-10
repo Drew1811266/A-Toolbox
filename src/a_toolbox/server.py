@@ -24,7 +24,7 @@ def create_server(runtime):
     server = Server(
         "A-Toolbox",
         version=version("a-toolbox"),
-        instructions="Use workspace-relative paths for file inputs. The optional video_download tool takes one public video URL. See toolbox_status for enabled video sites and setup hints. Each export returns output.path for the next tool.",
+        instructions="Use workspace-relative paths for files and folders. Use asset_inspect for file-specific task suggestions, document_extract for page citations, and asset_search to find passages or frames. The optional video_download tool takes one public video URL. See toolbox_status for availability and setup hints. Each export returns output.path for the next tool.",
     )
 
     @server.list_tools()

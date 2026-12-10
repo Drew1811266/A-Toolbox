@@ -22,13 +22,14 @@ class Limits:
     max_output_bytes: int = 128 * 1024 * 1024
     max_pixels: int = 40_000_000
     max_download_bytes: int = DEFAULT_MAX_DOWNLOAD_BYTES
+    subtitle_timeout_seconds: float = 900
 
 
 @dataclass(frozen=True)
 class Settings:
     workspace: Path
     enabled: frozenset[str] = frozenset(
-        {"image", "media", "documents", "download", "html"}
+        {"image", "media", "documents", "download", "html", "library"}
     )
     engine_paths: dict[str, str] = field(default_factory=dict)
     limits: Limits = field(default_factory=Limits)
@@ -64,7 +65,12 @@ class Settings:
             ):
                 raise ValueError("Invalid executable in [engines].")
             engines[name] = str((config.parent / value).resolve())
-        limits = Limits(**data.get("limits", {}))
+        configured_limits = dict(data.get("limits", {}))
+        if "timeout_seconds" in configured_limits:
+            configured_limits.setdefault(
+                "subtitle_timeout_seconds", configured_limits["timeout_seconds"]
+            )
+        limits = Limits(**configured_limits)
         for key, value in vars(limits).items():
             if (
                 type(value) not in (int, float)
@@ -72,7 +78,7 @@ class Settings:
                 or value <= 0
             ):
                 raise ValueError(f"{key} must be positive and finite.")
-            if key != "timeout_seconds" and type(value) is not int:
+            if not key.endswith("timeout_seconds") and type(value) is not int:
                 raise ValueError(f"{key} must be an integer.")
         model_config = data.get("models", {})
         if not isinstance(model_config, dict) or model_config.keys() - {

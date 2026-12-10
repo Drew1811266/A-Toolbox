@@ -1,9 +1,12 @@
 # A-Toolbox
 
-A-Toolbox lets an AI agent transform files in one local workspace or download a public video into it. The agent calls a named MCP tool and receives a path it can pass to another tool. Originals stay in place. Every successful export creates a new file under `exports/`.
+A-Toolbox lets an AI agent inspect, search and transform files in one local workspace, or download a public video into it. The agent calls a named MCP tool and receives a path it can pass to another tool. Originals stay in place. Every successful export creates a new file under `exports/`.
 
 | Task | Input | Result |
 | --- | --- | --- |
+| `asset_inspect(path)` | An image, audio file, movie, PDF, DOCX or ODT | JSON with observed properties, candidate installed tasks and supported conversion targets. For example, an MP4 with a second audio track can still provide a frame. |
+| `document_extract(path, ocr?)` | A local PDF | JSON with numbered pages, extraction method and lines of text for page citations. |
+| `asset_search(path, query, mode?, limit?)` | A workspace folder | Ranked local matches with the source file and a page number or time when available. |
 | `image_convert(path, target_format, background?)` | Still 8-bit JPEG or PNG | JPEG ↔ PNG at the displayed dimensions. JPEG uses quality 90 and 4:4:4 color sampling. Supply a `#RRGGBB` background when the PNG contains transparent pixels. |
 | `image_resize(path, max_edge_px)` | Still JPEG or PNG | The same format, fitted to the longest edge. Applies EXIF orientation, keeps transparency and avoids enlarging a small image. |
 | `image_remove_background(path)` | Portrait or single-product photo in JPEG or PNG | A same-size transparent PNG with soft edges, ready to resize or composite. |
@@ -15,13 +18,30 @@ A-Toolbox lets an AI agent transform files in one local workspace or download a 
 | `video_convert(path, target_format)` | Self-contained, nonfragmented MP4 or MOV with one SDR H.264 video stream and optional AAC audio | MP4 ↔ MOV by stream copy. The encoded picture and sound retain their timing. Extra tracks or unsupported playback metadata produce an error. |
 | `video_frame(path, time_ms)` | H.264 video in MP4 | A PNG of the first displayed frame at or after the requested offset from the first frame. Returns its actual timestamp. |
 | `video_detect_cuts(path)` | H.264 video in MP4 | A JSON list of hard cuts. Each entry gives the first frame of the incoming shot and a timestamp you can pass to `video_frame`. An uninterrupted shot produces an empty list. |
-| `media_generate_subtitles(path, language="en")` | English speech in PCM WAV, MP3, or H.264 MP4 with AAC or MP3 audio | An editable UTF-8 SRT with cues on the source playback timeline. Uses the first compatible audio track and accepts up to three minutes of decoded audio. |
+| `media_generate_subtitles(path, language="en")` | Up to 30 minutes of English, Chinese, Spanish, French, Japanese or Korean speech in PCM WAV, MP3, or H.264 MP4 with AAC or MP3 audio | An editable UTF-8 SRT with cues on the source playback timeline. Select the spoken language with `en`, `zh`, `es`, `fr`, `ja` or `ko`. |
 | `document_convert(path, target_format)` | Self-contained Writer DOCX or ODT | DOCX ↔ ODT as an editable document. Supports paragraphs, simple tables, embedded PNG/JPEG pictures and explicit paragraph page breaks. Accept or reject tracked edits and convert fields to plain text first. |
 | `document_to_pdf(path)` | Self-contained DOCX or ODT | A PDF rendered by local LibreOffice Writer, with a verified page count. Pagination depends on installed fonts. |
 
 For a conversion, set `target_format` to the lowercase destination, such as `jpeg`, `mov` or `odt`. Both `.jpg` and `.jpeg` are accepted as JPEG input. For example, `image_convert` with `{"path":"art/logo.png","target_format":"jpeg","background":"#ffffff"}` returns a `.jpg` with a white background. To keep an editable copy of a document and make a PDF, call `document_convert` with `{"path":"drafts/brief.docx","target_format":"odt"}`, then pass its `output.path` to `document_to_pdf`. [Qualified formats and platforms](docs/evaluation/format-conversion-release.md) · [Roadmap for additional formats](docs/superpowers/plans/2026-12-06-format-conversion.md#broader-coverage-by-asset-type)
 
 Image conversion removes EXIF (including GPS), XMP, JPEG comments and PNG text chunks. It copies any compatible ICC profile in full, including its description and copyright.
+
+## Inspect, read and search local assets
+
+The `library` provider is enabled by default. Add `"library"` when an existing configuration lists providers explicitly. The Task library and `toolbox_status` show separate setup information for PDF extraction methods and search modes.
+
+* **Inspect a file.** Call `asset_inspect` with `{"path":"clips/interview.mp4"}`. The response includes stream indexes and codecs, candidate tool names and the targets offered by this installation. JPEG and PNG reports include transparency and displayed dimensions. The image reader also recognizes WebP, GIF, BMP and TIFF. Media inspection accepts WAV, FLAC, MP3, Ogg, MP4, MOV, M4A, MKV and WebM through ffprobe. Each conversion still verifies its own output.
+* **Cite a PDF.** Call `document_extract` with `{"path":"catalog.pdf"}`. The JSON contains one-based pages and lines. An OCR line also includes its location in raster pixels. Native text uses the documents extra. For printed English scans, install the optional OCR packages and English data once using the commands below. The default `auto` reads native text and can recognize scanned pages in the same document. `off` reads native text alone and `always` renders every page for OCR. The page report identifies empty and unreadable pages. The limit is 250 pages per call.
+* **Find a passage.** Call `asset_search` with `{"path":"interviews","query":"launch date"}`. Text mode uses literal phrase matching on PDF lines, extracted page JSON, UTF-8 TXT or Markdown lines, and SRT cues. Results have a relative file path and a page, line or playback interval. If an SRT has exactly one same-stem media file beside it, the hit names that file and includes the subtitle path. Search a scan by extracting it first and selecting the folder containing its JSON export.
+* **Find a picture or moment.** Install the optional visual pack, then call `asset_search` with `{"path":"footage","mode":"visual","query":"a yellow suitcase with wheels","limit":3}`. It ranks JPEG, PNG and still WebP images, plus up to eight sampled frames per H.264 MP4. Pass a video hit's `path` and `start_ms` to `video_frame` as `path` and `time_ms`. A score orders candidates for the query. Brief appearances between sampled frames can be missed.
+
+```sh
+uv sync --locked --inexact --extra documents --extra ocr --extra visual
+uv run --no-sync a-toolbox models install tesseract-eng-fast
+uv run --no-sync a-toolbox models install siglip2-base-int8
+```
+
+The English OCR data is 4.1 MB. The visual model and tokenizer total 412.4 MB as a verified pack. For offline setup, use `--from-file` with the local English `eng.traineddata`, or the visual pack ZIP or directory holding `onnx/model_int8.onnx` and `tokenizer.json` from its pinned revision. Search builds its index for each request from the current snapshot. The folder budget is 256 supported files, up to 10,000 directory entries and the configured total input size. Visual ranking accepts up to 128 images or sampled frames per request. Searching `.` skips the generated exports directory. Select `exports` explicitly to search previous results. [Inspection and search checks](docs/evaluation/agent-asset-workflows.md)
 
 ## Open the task catalog
 
@@ -41,7 +61,7 @@ Pillow supplies image resizing and conversion. Audio and video processing need m
 For a downloaded release wheel, activate a Python virtual environment and run these commands from the wheel’s directory. The catalog opens for the selected asset workspace. An offline installation can add `--no-index --find-links /path/to/wheelhouse` to the install command when the dependency wheels are available locally.
 
 ```sh
-python -m pip install "./a_toolbox-0.7.0-py3-none-any.whl[image,documents]"
+python -m pip install "./a_toolbox-0.8.0-py3-none-any.whl[image,documents]"
 python -m a_toolbox tasks --workspace /path/to/assets
 ```
 
@@ -49,7 +69,7 @@ python -m a_toolbox tasks --workspace /path/to/assets
 
 Open **Settings → Language** beside the globe in the Task library. Choose **English** (the default), **简体中文**, **Español**, **Français**, **日本語**, or **한국어**. All six languages work offline. The choice applies immediately and is remembered for this library in the same browser when it allows local storage.
 
-You can search in any supported language, regardless of which one is displayed. For example, `字幕`, `자막`, `subtítulos`, and `sous-titres` all find the English subtitle generator. Commands, tool names, and parameter values can be copied exactly as shown. A plug-in with no translation displays its original text. [Contribute a translation](docs/translations.md)
+You can search in any supported language, regardless of which one is displayed. For example, `字幕`, `자막`, `subtítulos`, and `sous-titres` all find the subtitle generator. Commands, tool names, and parameter values can be copied exactly as shown. A plug-in with no translation displays its original text. [Contribute a translation](docs/translations.md)
 
 ## Use the tools from Codex
 
@@ -146,6 +166,8 @@ uv run --no-sync a-toolbox tasks
 
 For an offline installation, append `--from-file /path/to/ggml-base-q5_1.bin` to the install command. Both routes check the pinned byte count and SHA-256. The installer uses the user's local application-data directory. To use a different location, set `models.directory` in the project configuration. The smaller tested option is `whisper-tiny-q5_1` (32.2 MB). Install that name and set `models.speech = "whisper-tiny-q5_1"` to select it. Restart the MCP connection after setup. [Pinned model files](https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1)
 
+For higher transcription accuracy, install `whisper-small-q5_1` (190.1 MB) and set `speech = "whisper-small-q5_1"` under `[models]`. Small improved all six languages in the local comparison. Base is the default for existing and new installations. A subtitle job has a default 900-second timeout. An explicit `limits.timeout_seconds` also applies to subtitles unless you set `limits.subtitle_timeout_seconds`. Give the MCP client a matching tool timeout. [Speech measurements and limitations](docs/evaluation/long-subtitles.md)
+
 Try asking your agent, “Caption `tests/fixtures/spoken/briefing.mp4`, list its cuts, and show me the first frame of the second shot.” The second shot begins at 4 seconds. The cut list and subtitles are separate files. Each cut includes its zero-based frame index, exact presentation tick and playback time in milliseconds. Subtitles preserve a delayed audio track's offset from the first displayed frame. Silent audio returns `no_speech`, and video without an audio track returns `no_audio`.
 
 ## Configure a workspace
@@ -155,10 +177,11 @@ The launch directory is the default workspace. The `serve`, `tasks` and `status`
 An optional `.a-toolbox.local.toml` in the launch directory selects providers, executables and limits. Relative executable paths in an operator-supplied config are resolved against that file's directory. Omit the `engines` section to use executables found on PATH or the standard Windows Writer installation.
 
 ```toml
-enabled = ["image", "media", "documents", "download", "html"]
+enabled = ["image", "media", "documents", "download", "html", "library"]
 
 [limits]
 timeout_seconds = 90
+subtitle_timeout_seconds = 900
 max_input_bytes = 268435456
 max_download_bytes = 167772160
 max_output_bytes = 134217728

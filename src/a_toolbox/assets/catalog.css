@@ -220,6 +220,8 @@ code, pre { font-family: Consolas, "Liberation Mono", monospace; font-size: .88e
 .glyph-other i::after { content: ""; inset: 0 0 auto auto; width: .24rem; height: .24rem; border-left: 1.5px solid; border-bottom: 1.5px solid; }
 .glyph-text i { width: .85rem; height: .86rem; border-top: 1.7px solid; }
 .glyph-text i::after { content: ""; top: 0; left: calc(50% - 1px); height: .75rem; border-left: 2px solid; }
+.glyph-folder i { width: 1.08rem; height: .78rem; border: 1.5px solid; border-radius: .13rem; }
+.glyph-folder i::before { content: ""; bottom: 100%; left: -1.5px; width: .46rem; height: .17rem; border: 1.5px solid; border-bottom: 0; border-radius: .12rem .12rem 0 0; }
 .glyph-mixed i { width: 1.12rem; height: .82rem; border: 1.5px solid; border-radius: .2rem; }
 .glyph-mixed i::after { content: ""; left: 15%; right: 15%; bottom: 24%; border-bottom: 1.5px dashed; }
 

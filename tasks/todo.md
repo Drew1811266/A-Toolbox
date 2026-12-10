@@ -1,4 +1,12 @@
-# Public video platform expansion checks
+# Agent asset workflow checks
+
+- [x] Inspect real images, documents and movies, including a movie with an extra track.
+- [x] Extract native and scanned page citations and preserve neighboring price rows.
+- [x] Measure three multilingual speech packs and verify 30-minute cue timing.
+- [x] Find PDF lines, subtitle times, still images and sampled video frames in a selected folder.
+- [x] Exercise packaged CLI discovery, six browser languages and MCP file handoffs. [Release evidence](../docs/evaluation/agent-asset-workflows.md)
+
+## Previous public video platform expansion checks
 
 - [x] Validate canonical post links, per-site network boundaries and compatibility with existing YouTube calls.
 - [x] Exercise the direct-file adapters and the Bilibili split-track adapter, including rejection and cleanup.

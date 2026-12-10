@@ -1,9 +1,11 @@
-"""Offline English speech recognition and SubRip export on the source playback timeline."""
+"""Bounded, offline multilingual speech recognition on the source playback timeline."""
 
 import json
 import re
 import subprocess
+import sys
 import wave
+from array import array
 from fractions import Fraction
 from pathlib import Path
 
@@ -12,7 +14,8 @@ from a_toolbox.contracts import Product, ToolError
 
 from .media import execute, video_stream
 
-MAX_SECONDS = 180
+MAX_SECONDS = 30 * 60
+CHUNK_SECONDS = 120
 RATE = 16000
 
 
@@ -67,7 +70,7 @@ def decode_audio(exe, source, wav_path, ctx, options, streams):
         if count > MAX_SECONDS * RATE:
             raise ToolError(
                 "size_limit",
-                "Subtitle generation accepts up to three minutes of decoded audio.",
+                "Subtitle generation accepts up to 30 minutes of decoded audio.",
             )
         # Digital silence has an unambiguous answer, even when an ASR model hallucinates text.
         if not any(any(chunk) for chunk in iter(lambda: wav.readframes(RATE), b"")):
@@ -102,18 +105,63 @@ def cues(segments, offset, duration):
     return result
 
 
-def generate(exe, source, output, ctx, options, streams, language):
-    name = ctx.versions["speech_model"]
-    pack = models.PACKS[name]
-    if not ctx.speech_model or not models.verified(Path(ctx.speech_model), pack):
-        raise ToolError(
-            "dependency_unavailable",
-            "The configured speech weights are missing or have changed.",
-            f"Run a-toolbox models install {name}.",
-        )
-    wav_path = source.parent / "decoded.wav"
-    offset, duration = decode_audio(exe, source, wav_path, ctx, options, streams)
-    prefix = source.parent / "transcript"
+def speech_chunks(path):
+    with wave.open(str(path), "rb") as recording:
+        total = recording.getnframes()
+        if total <= CHUNK_SECONDS * RATE:
+            yield path, 0, round(total * 1000 / RATE)
+            return
+        scratch = path.with_name("speech-chunk.wav")
+        start = 0
+        block = RATE // 20
+        while start < total:
+            end = min(total, start + CHUNK_SECONDS * RATE)
+            if end < total:
+                # Pick a quiet 50 ms boundary in the last four seconds of the chunk.
+                edge = end - 4 * RATE
+                recording.setpos(edge)
+                samples = array("h", recording.readframes(4 * RATE))
+                if sys.byteorder != "little":
+                    samples.byteswap()
+                point = min(
+                    range(0, len(samples), block),
+                    key=lambda i: sum(
+                        abs(sample) for sample in samples[i : i + block : 8]
+                    ),
+                )
+                end = edge + point + block // 2
+            recording.setpos(start)
+            data = recording.readframes(end - start)
+            # Skip digital silence without moving the timeline. Keep 200 ms around speech.
+            nonzero = [
+                i
+                for i in range(0, len(data), block * 2)
+                if any(data[i : i + block * 2])
+            ]
+            cuts = [0] + [
+                i
+                for i in range(1, len(nonzero))
+                if nonzero[i] - nonzero[i - 1] > 4 * RATE
+            ]
+            for lo, hi in zip(cuts, [*cuts[1:], len(nonzero)]):
+                if lo == hi:
+                    continue
+                first = max(0, nonzero[lo] // 2 - RATE // 5)
+                last = min(end - start, nonzero[hi - 1] // 2 + block + RATE // 5)
+                with wave.open(str(scratch), "wb") as output:
+                    output.setparams((1, 2, RATE, 0, "NONE", ""))
+                    output.writeframes(data[first * 2 : last * 2])
+                yield (
+                    scratch,
+                    round((start + first) * 1000 / RATE),
+                    round((last - first) * 1000 / RATE),
+                )
+            start = end
+
+
+def recognize(wav_path, prefix, ctx, language, offset, duration):
+    result = prefix.with_suffix(".json")
+    result.unlink(missing_ok=True)
     run = subprocess.run(
         [
             ctx.engines["whisper-cli"],
@@ -143,7 +191,6 @@ def generate(exe, source, output, ctx, options, streams, language):
         stderr=subprocess.DEVNULL,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    result = prefix.with_suffix(".json")
     if run.returncode or not result.is_file():
         raise ToolError(
             "conversion_failed",
@@ -155,11 +202,36 @@ def generate(exe, source, output, ctx, options, streams, language):
         )
     try:
         segments = json.loads(result.read_bytes())["transcription"]
-        timed = cues(segments, offset, duration)
+        return cues(segments, offset, duration)
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise ToolError(
             "invalid_output", "The speech engine returned an unreadable transcript."
         ) from exc
+
+
+def generate(exe, source, output, ctx, options, streams, language):
+    name = ctx.versions["speech_model"]
+    pack = models.PACKS[name]
+    if not ctx.speech_model or not models.verified(Path(ctx.speech_model), pack):
+        raise ToolError(
+            "dependency_unavailable",
+            "The configured speech weights are missing or have changed.",
+            f"Run a-toolbox models install {name}.",
+        )
+    wav_path = source.parent / "decoded.wav"
+    offset, duration = decode_audio(exe, source, wav_path, ctx, options, streams)
+    timed = []
+    processed = 0
+    for chunk, start, length in speech_chunks(wav_path):
+        segments = recognize(
+            chunk, source.parent / "transcript", ctx, language, offset + start, length
+        )
+        for begin, end, text in segments:
+            if timed:
+                begin = max(begin, timed[-1][1])
+            if begin < end:
+                timed.append((begin, end, text))
+        processed += 1
     if not timed:
         raise ToolError("no_speech", "The speech engine found no usable spoken cues.")
     blocks = [
@@ -174,6 +246,8 @@ def generate(exe, source, output, ctx, options, streams, language):
         {
             "cue_count": len(timed),
             "language": language,
+            "duration_ms": duration,
+            "transcribed_chunks": processed,
             "first_cue_ms": timed[0][0],
             "last_cue_end_ms": timed[-1][1],
             "model": name,
