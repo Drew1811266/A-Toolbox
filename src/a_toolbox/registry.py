@@ -20,7 +20,8 @@ from .config import ENGINE_NAME, Settings
 from .contracts import ToolError
 from .html_probe import qualify as qualify_chromium
 from .messages import Message
-from .routes import EXTENSION, Route, Task, YouTubeDownloadTask, conversion_task
+from .routes import EXTENSION, Route, Task, VideoDownloadTask, conversion_task
+from .video_urls import QUALIFIED_SITES, SITE_NAMES
 
 DOWNLOAD_EXTRA_HINT = (
     "Install the download extra for yt-dlp and its matching EJS package."
@@ -84,6 +85,7 @@ class Row:
     hint: str
     available: InitVar[set[str] | None] = None
     routes: tuple[RouteStatus, ...] = field(init=False)
+    site_hints: dict[str, str] = field(default_factory=dict, kw_only=True)
 
     def __post_init__(self, available):
         directions = []
@@ -188,11 +190,31 @@ class Row:
         }
         if task.routes:
             data["routes"] = [r.public() for r in self.routes]
+        if self.site_hints:
+            data["sites"] = [
+                {
+                    "id": site,
+                    "name": SITE_NAMES[site],
+                    "state": "Needs setup"
+                    if self.state == "Ready" and hint
+                    else self.state,
+                    "hint": hint or self.hint,
+                    "qualification": "qualified"
+                    if site in QUALIFIED_SITES
+                    else "pilot",
+                }
+                for site, hint in self.site_hints.items()
+            ]
         return data
 
 
 def missing(names, hint):
     return {name: ("Needs setup", hint) for name in names}
+
+
+def _site_label(sites):
+    names = ", ".join(name for site, name in SITE_NAMES.items() if site in sites)
+    return Message("Video URL from {sites}", sites=names)
 
 
 def builtins():
@@ -254,11 +276,11 @@ def builtins():
         },
         ["time_ms"],
     )
-    download = YouTubeDownloadTask(
+    download = VideoDownloadTask(
         "video_download",
-        "Download a YouTube video",
-        "Save one public YouTube video as an MP4. Internet access is required.",
-        "YouTube video URL",
+        "Download a video",
+        "Save one public video as an MP4. Internet access is required.",
+        _site_label(QUALIFIED_SITES),
         "H.264 MP4",
         {"url": ("mp4", "video/mp4")},
     )
@@ -502,6 +524,9 @@ class Registry:
         self._native = Capabilities(probe)
         self.issues = []
         self.rows = []
+        self.download_hints = {
+            site: "" for site in SITE_NAMES if site in settings.download_sites
+        }
         providers = builtins()
         for ep in sorted(
             metadata.entry_points(group="a_toolbox.providers"),
@@ -582,7 +607,14 @@ class Registry:
                         "Unavailable",
                         Message("Conflicting tool name {name}.", name=task.name),
                     )
-                self.rows.append(Row(p, task, state, hint, self.capabilities))
+                site_hints = (
+                    self.download_hints if isinstance(task, VideoDownloadTask) else {}
+                )
+                if site_hints:
+                    task.input_label = _site_label(site_hints)
+                self.rows.append(
+                    Row(p, task, state, hint, self.capabilities, site_hints=site_hints)
+                )
         self.ready = {row.task.name: row for row in self.rows if row.state == "Ready"}
 
     def _check(self, declaration: Provider, settings: Settings):
@@ -806,23 +838,14 @@ class Registry:
         except (ImportError, OSError, subprocess.SubprocessError):
             return DOWNLOAD_EXTRA_HINT
         self.versions.update(installed)
-        deno = settings.executable("deno")
-        if not deno:
-            return DENO_HINT
-        try:
-            version = re.match(
-                r"deno ([0-9]+\.[0-9]+\.[0-9]+)(?:\s|$)", probe(deno, "--version")
-            )
-        except (OSError, subprocess.SubprocessError):
-            return DENO_HINT
-        if not version or tuple(map(int, version[1].split("."))) < (2, 3, 0):
-            return DENO_HINT
-        self.engines["deno"] = deno
-        self.versions["deno"] = version[1]
+        if "youtube" in self.download_hints:
+            self.download_hints["youtube"] = self._download_deno_hint(settings)
+            if all(self.download_hints.values()):
+                return DENO_HINT
         if hint := self._ffmpeg_binaries(settings):
             return hint
         # The verifier reopens the MOV container and decodes both tracks to the null muxer.
-        return self._require_ffmpeg(
+        common_hint = self._require_ffmpeg(
             {
                 ("ffmpeg", "decoder"): {"h264", "aac"},
                 ("ffmpeg", "demuxer"): {"mov"},
@@ -845,6 +868,36 @@ class Registry:
                 ("ffprobe", "input_protocol"): {"file"},
             }
         )
+        if common_hint:
+            return common_hint
+        if "bilibili" in self.download_hints:
+            self.download_hints["bilibili"] = (
+                self._require_ffmpeg(
+                    {
+                        ("ffmpeg", "muxer"): {"mp4"},
+                        ("ffmpeg", "output_protocol"): {"file"},
+                    }
+                )
+                or ""
+            )
+        if all(self.download_hints.values()):
+            return next(iter(self.download_hints.values()))
+        return None
+
+    def _download_deno_hint(self, settings):
+        deno = settings.executable("deno")
+        if deno:
+            try:
+                match = re.match(
+                    r"deno ([0-9]+\.[0-9]+\.[0-9]+)(?:\s|$)", probe(deno, "--version")
+                )
+            except (OSError, subprocess.SubprocessError):
+                return DENO_HINT
+            if match and tuple(map(int, match[1].split("."))) >= (2, 3, 0):
+                self.engines["deno"] = deno
+                self.versions["deno"] = match[1]
+                return ""
+        return DENO_HINT
 
     def _html_setup(self, settings):
         try:

@@ -1,6 +1,6 @@
 # A-Toolbox
 
-A-Toolbox lets an AI agent transform files in one local workspace or download a public YouTube video into it. The agent calls a named MCP tool and receives a path it can pass to another tool. Originals stay in place. Every successful export creates a new file under `exports/`.
+A-Toolbox lets an AI agent transform files in one local workspace or download a public video into it. The agent calls a named MCP tool and receives a path it can pass to another tool. Originals stay in place. Every successful export creates a new file under `exports/`.
 
 | Task | Input | Result |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ A-Toolbox lets an AI agent transform files in one local workspace or download a 
 | `audio_convert(path, target_format)` | Mono or stereo 16-bit PCM WAV or FLAC | WAV ↔ FLAC at the original rate, with identical decoded samples and channel order. |
 | `audio_trim(path, start_ms, end_ms)` | Mono or stereo PCM WAV or MP3 | A 16-bit PCM WAV at the decoded sample rate. The start is inclusive and the end is exclusive. |
 | `text_to_speech(path, voice="heart")` | UTF-8 English text file, up to 2,000 characters | A 24 kHz, mono, 16-bit PCM WAV. Choose the Heart or Michael preset and pass the returned file to trimming or subtitles. |
-| `video_download(url)` | HTTPS link to one public YouTube video | A single SDR H.264 MP4 with its original audio in AAC when present. Requires internet access. |
+| `video_download(url)` | HTTPS link to one public video on an enabled site | A single SDR H.264 MP4 with its original audio in AAC when present. Requires internet access. |
 | `html_render_video(path, duration_ms, width?, height?, fps?, assets?)` | Local HTML or HTM animation and its listed assets | A silent H.264 MP4. Set the viewport and frame rate, then use the returned path with `video_frame`. |
 | `video_convert(path, target_format)` | Self-contained, nonfragmented MP4 or MOV with one SDR H.264 video stream and optional AAC audio | MP4 ↔ MOV by stream copy. The encoded picture and sound retain their timing. Extra tracks or unsupported playback metadata produce an error. |
 | `video_frame(path, time_ms)` | H.264 video in MP4 | A PNG of the first displayed frame at or after the requested offset from the first frame. Returns its actual timestamp. |
@@ -41,7 +41,7 @@ Pillow supplies image resizing and conversion. Audio and video processing need m
 For a downloaded release wheel, activate a Python virtual environment and run these commands from the wheel’s directory. The catalog opens for the selected asset workspace. An offline installation can add `--no-index --find-links /path/to/wheelhouse` to the install command when the dependency wheels are available locally.
 
 ```sh
-python -m pip install "./a_toolbox-0.6.0-py3-none-any.whl[image,documents]"
+python -m pip install "./a_toolbox-0.7.0-py3-none-any.whl[image,documents]"
 python -m a_toolbox tasks --workspace /path/to/assets
 ```
 
@@ -83,16 +83,27 @@ Use UTF-8 HTML with inline CSS and JavaScript. For neighboring files, add `"asse
 
 CSS and Web Animations use the requested frame time. For a procedural JavaScript or Canvas scene, implement `window.renderFrame = (timeMs) => { /* draw this instant */ }`. Render one frame for each timestamp below `duration_ms`; a partial final interval rounds up to the next frame boundary. The default is 1280 × 720 at 30 fps. The tool accepts 1–60,000 ms, 1–60 fps and even dimensions from 2 to 3840 pixels, within 8,294,400 pixels and the configured pixel budget. Sound and embedded video require a separate media workflow. [Renderer evaluation](docs/evaluation/html-animation.md)
 
-## Download a public YouTube video
+## Download a public video
 
-Install Deno 2.3 or later and a matching FFmpeg/ffprobe pair locally. Put the executables on PATH or set `engines.deno`, `engines.ffmpeg` and `engines.ffprobe` in the operator configuration. Install the `download` extra for yt-dlp and its matching EJS scripts. For a wheel installation, add `download` to the extras in the wheel command above. From a checkout, run these commands. [Deno installation](https://docs.deno.com/runtime/getting_started/installation/) · [FFmpeg downloads](https://ffmpeg.org/download.html)
+Install a matching FFmpeg/ffprobe pair and the `download` extra. YouTube also needs Deno 2.3 or later. Put the executables on PATH or set their paths under `[engines]` in the operator configuration. For a wheel installation, add `download` to the extras in the wheel command above. From a checkout, run these commands. [Deno installation](https://docs.deno.com/runtime/getting_started/installation/) · [FFmpeg downloads](https://ffmpeg.org/download.html)
 
 ```sh
 uv sync --locked --inexact --extra download --extra image
 uv run --no-sync a-toolbox tasks
 ```
 
-If your configuration lists enabled providers, include `"download"`. Reconnect the agent to refresh its tool list. The Task library and `toolbox_status` check setup locally. Only an explicit `video_download` call contacts YouTube. Supply a `watch?v=…`, `/shorts/…` or `youtu.be/…` HTTPS link to one public video that the publisher allows you to save. The pilot accepts finished videos offered as a single H.264 MP4. When a video has sound, the file must also contain its original audio in AAC. [Site qualification and format selection](docs/evaluation/video-download.md)
+If your configuration lists enabled providers, include `"download"`. **YouTube and Bilibili are enabled by default.** Supply a public link to one finished video the publisher allows you to save. YouTube accepts watch, Shorts and `youtu.be` links. Bilibili accepts single-part `/video/BV…/` links with downloads enabled. The worker joins compatible Bilibili picture and audio tracks locally and checks the complete MP4. The Task library and `toolbox_status` show each configured site's readiness offline. [Platform evaluation](docs/evaluation/media-platform-expansion.md)
+
+To select sites, add a `[download]` section to the operator configuration and reconnect the agent. For example, this configuration enables Bilibili alone. It requires FFmpeg and ffprobe and can run on a machine without Deno.
+
+```toml
+[download]
+sites = ["bilibili"]
+```
+
+Facebook Reels (`"facebook"`) and native full-screen video Pins (`"pinterest"`) are **opt-in pilots**. They look for a download link offered on the public post for the same native file. Playback-only posts return a structured error. Public tests have verified these refusals. A successful publisher-enabled export is still needed for each pilot. X, Vimeo and Xiaohongshu remain under evaluation. [Individual platform release checks](docs/evaluation/media-platform-expansion.md#release-decision)
+
+To try a verified Bilibili example, call `video_download` with `{"url":"https://www.bilibili.com/video/BV1Yb411g7VV/"}`. The film is *Spring* by Blender Foundation, licensed CC BY 4.0. The returned `output.path` can go directly into `video_frame`, `video_convert` or another local media tool. [Bilibili post](https://www.bilibili.com/video/BV1Yb411g7VV/) · [Film credits and license](https://commons.wikimedia.org/wiki/File:Spring_-_Blender_Open_Movie.webm)
 
 For example, call `video_download` with `{"url":"https://youtu.be/HOfdboHvshg"}` to save the Blender Foundation’s *Sintel* trailer. The result supplies the canonical watch page in `source.url` and a workspace path such as `exports/<job-id>/youtube-HOfdboHvshg.mp4` in `output.path`. Pass that path to `video_frame` with `time_ms=1000` to extract a PNG. The defaults allow 90 seconds per job, 160 MiB of network transfer and 128 MiB of staged output. For a larger video on a slow connection, set `limits.timeout_seconds` and give the MCP client a longer tool timeout. [Trailer](https://www.youtube.com/watch?v=HOfdboHvshg) · [Blender Foundation's reuse terms](https://durian.blender.org/sharing/)
 

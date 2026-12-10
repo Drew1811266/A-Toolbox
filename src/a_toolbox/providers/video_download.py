@@ -1,5 +1,6 @@
-"""Download one public YouTube rendition into the worker's private staging area."""
+"""Fetch and verify one public video in the worker's private staging area."""
 
+import gzip
 import hashlib
 import io
 import logging
@@ -8,7 +9,10 @@ import os
 import re
 import ssl
 import time
+import zlib
 from collections import Counter
+from copy import copy
+from functools import partial
 from http.client import HTTPException
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError, URLError
@@ -31,7 +35,7 @@ from yt_dlp.version import __version__
 from yt_dlp_ejs.yt import solver
 
 from a_toolbox.contracts import Product, ToolError
-from a_toolbox.video_urls import URL_HINT, youtube_url
+from a_toolbox.video_urls import URL_HINT, video_post
 
 from .download_http import METADATA_BYTES, DownloadHTTP, allowed_host
 from .media_conversion import engine_output, file_input, probe
@@ -79,8 +83,8 @@ class PackagedDenoJCP(DenoJCP):
         )
 
 
-class YoutubeSession(YoutubeDL):
-    def __init__(self, transport, deno):
+class SiteSession(YoutubeDL):
+    def __init__(self, transport, **options):
         # Each call runs in a fresh worker. The Python API normally loads
         # user-installed plugins even when auto_init is False.
         plugin_dirs.value = []
@@ -96,10 +100,8 @@ class YoutubeSession(YoutubeDL):
                 "geo_bypass": False,
                 "noplaylist": True,
                 "remote_components": [],
-                "js_runtimes": {"deno": {"path": deno}},
-                "extractor_args": {
-                    "youtube": {"skip": ["hls", "dash", "translated_subs"]}
-                },
+                "js_runtimes": {},
+                **options,
             },
             auto_init=False,
         )
@@ -127,12 +129,32 @@ class YoutubeSession(YoutubeDL):
             # worker even when yt-dlp treats a missing player client as optional.
             with response:
                 payload = response.read()  # DownloadHTTP bounds this before allocation.
+                headers = response.headers
+                if (
+                    headers.get("Content-Encoding", "").lower() == "gzip"
+                    and request.method != "HEAD"
+                ):
+                    # Some public pages send gzip even with Accept-Encoding: identity.
+                    # Bound the expanded page separately from the charged wire bytes.
+                    try:
+                        with gzip.GzipFile(fileobj=io.BytesIO(payload)) as compressed:
+                            payload = compressed.read(METADATA_BYTES + 1)
+                    except (EOFError, OSError, zlib.error):
+                        raise ToolError(
+                            "invalid_output",
+                            "The video site's compressed metadata is incomplete.",
+                        ) from None
+                    headers = copy(headers)
+                    del headers["Content-Encoding"]
+                    if "Content-Length" in headers:
+                        del headers["Content-Length"]
+                    headers["Content-Length"] = str(len(payload))
                 if len(payload) > METADATA_BYTES:
                     raise ToolError(
-                        "size_limit", "The YouTube metadata exceeds its size limit."
+                        "size_limit", "The video metadata exceeds its size limit."
                     )
                 adapted = Response(
-                    io.BytesIO(payload), response.url, response.headers, response.status
+                    io.BytesIO(payload), response.url, headers, response.status
                 )
             if adapted.status >= 400:
                 raise ExtractorHTTPError(adapted)
@@ -141,26 +163,35 @@ class YoutubeSession(YoutubeDL):
             self.boundary_error = exc
             raise
         except (OSError, HTTPException) as exc:
-            raise TransportError("The YouTube request failed.") from exc
+            raise TransportError("The video site request failed.") from exc
+
+
+class YoutubeSession(SiteSession):
+    def __init__(self, transport, deno):
+        super().__init__(
+            transport,
+            js_runtimes={"deno": {"path": deno}},
+            extractor_args={"youtube": {"skip": ["hls", "dash", "translated_subs"]}},
+        )
 
 
 def _restricted():
     return ToolError(
         "source_restricted",
-        "This video requires access or is not a public YouTube post.",
+        "The site restricts access or downloads for this video.",
     )
 
 
 def _unavailable():
     return ToolError(
-        "source_unavailable", "This YouTube video has been removed or is unavailable."
+        "source_unavailable", "This video has been removed or is unavailable."
     )
 
 
 def _incompatible():
     return ToolError(
         "unsupported_format",
-        "YouTube did not offer a complete, compatible SDR H.264 MP4 with the original audio.",
+        "The site did not offer a complete, compatible SDR H.264 MP4 with the original audio.",
     )
 
 
@@ -176,7 +207,7 @@ def _expired():
 def _network_failure():
     return ToolError(
         "download_failed",
-        "The connection to YouTube could not complete the download.",
+        "The connection to the video site could not complete the download.",
         retryable=True,
     )
 
@@ -348,11 +379,11 @@ def _extract(url, transport, deno, scratch):
                 raise session.boundary_error
 
 
-def _media_url(url):
+def _media_url(url, *, site="youtube"):
     if not isinstance(url, str) or "#" in url:
         return False
     try:
-        allowed_host(url, media=True)
+        allowed_host(url, media=True, site=site)
     except ToolError:
         return False
     return True
@@ -495,7 +526,7 @@ def _content_length(headers):
     return int(value)
 
 
-def _copy_media(transport, fmt, output, limit):
+def _copy_media(transport, fmt, output, limit, *, site="youtube", referer=None):
     url = fmt["url"]
     available = _number(fmt.get("available_at"))
     expires = _expires_at(url)
@@ -517,11 +548,13 @@ def _copy_media(transport, fmt, output, limit):
             "Accept-Encoding": "identity",
             "Range": f"bytes={written}-{end}",
         }
+        if referer:
+            headers["Referer"] = referer
         if validator:
             headers["If-Range"] = validator
         with transport.open(url, headers=headers, media=True) as response:
             if (
-                not _media_url(response.url)
+                not _media_url(response.url, site=site)
                 or response.headers.get("Content-Encoding", "identity").lower()
                 != "identity"
             ):
@@ -778,40 +811,134 @@ def _verify(output, info, fmt, context):
     return props
 
 
+def _save_youtube(post, transport, output, context):
+    if not context.engines.get("deno"):
+        raise ToolError(
+            "dependency_unavailable", "YouTube downloads need Deno 2.3 or later."
+        )
+    with TemporaryDirectory(prefix=".deno-", dir=output.parent) as scratch:
+        info = _extract(post.url, transport, context.engines["deno"], scratch)
+    limit = min(context.max_output_bytes, transport.remaining_bytes)
+    fmt = _choose_format(info, post.id, context, limit)
+    with output.open("xb") as destination:
+        _copy_media(transport, fmt, destination, limit)
+    return _verify(output, info, fmt, context)
+
+
+def _save_direct(post, info, formats, transport, output, context):
+    if info.get("id") != post.id or info.get("_type", "video") != "video":
+        raise _unavailable()
+    if info.get("has_drm") or info.get("is_live"):
+        raise _incompatible()
+    failure = _incompatible()
+    for fmt in formats:
+        # Some direct renditions omit codec names. In that case the complete
+        # local file must pass the same verification before it is published.
+        audio = fmt.get("acodec")
+        if (
+            not _media_url(fmt.get("url"), site=post.site)
+            or fmt.get("ext") not in (None, "mp4")
+            or fmt.get("protocol") not in (None, "https")
+            or any(fmt.get(k) for k in ("has_drm", "fragments", "manifest_url"))
+            or fmt.get("dynamic_range") not in (None, "SDR")
+            or any(
+                mark in str(fmt.get("format_note") or "").lower()
+                for mark in ("dubbed", "descriptive", "damaged")
+            )
+            or str(fmt.get("vcodec") or "h264").split(".")[0]
+            not in ("avc1", "avc3", "h264")
+            or (audio == "none" and info.get("has_audio") is not False)
+            or (audio not in (None, "none") and not AAC.fullmatch(str(audio)))
+        ):
+            continue
+        limit = min(context.max_output_bytes, transport.remaining_bytes)
+        if (
+            limit <= 0
+            or _number(fmt.get("filesize")) > limit
+            or _number(fmt.get("width")) * _number(fmt.get("height"))
+            > context.max_pixels
+        ):
+            failure = _size_limit()
+            continue
+        with output.open("xb") as destination:
+            _copy_media(transport, fmt, destination, limit, site=post.site)
+        try:
+            return _verify(output, info, {**fmt, "acodec": audio or "aac"}, context)
+        except ToolError as exc:
+            if exc.code not in ("invalid_file", "invalid_output", "unsupported_format"):
+                raise
+            failure = _invalid_media() if exc.code == "invalid_file" else exc
+            output.unlink()
+    raise failure
+
+
+def _save_site(post, transport, output, context):
+    with SiteSession(transport) as session:
+        try:
+            if post.site == "bilibili":
+                from . import bilibili_download
+
+                info, fmt = bilibili_download.download(
+                    post,
+                    session,
+                    transport,
+                    output,
+                    context,
+                    partial(_copy_media, site=post.site),
+                )
+                return _verify(output, info, fmt, context)
+            from . import social_direct
+
+            info, formats = social_direct.extract(post, session)
+            if session.boundary_error:
+                raise session.boundary_error
+            return _save_direct(post, info, formats, transport, output, context)
+        except YoutubeDLError as exc:
+            raise _extraction_error(exc) from None
+        except TransportError:
+            raise _network_failure() from None
+        except (
+            AttributeError,
+            IndexError,
+            KeyError,
+            TypeError,
+            ValueError,
+            OverflowError,
+        ):
+            raise ToolError(
+                "download_failed", "The site returned unreadable video metadata."
+            ) from None
+        finally:
+            if session.boundary_error:
+                raise session.boundary_error
+
+
 def run(operation, source, output, arguments, context):
     if operation != "video_download" or source is not None:
         raise ToolError("invalid_arguments", URL_HINT)
-    url = youtube_url(arguments.get("url"))
-    transport = DownloadHTTP(context.max_download_bytes, cookiejar=YoutubeDLCookieJar())
-    with TemporaryDirectory(prefix=".deno-", dir=output.parent) as scratch:
-        info = _extract(url, transport, context.engines["deno"], scratch)
-    limit = min(context.max_output_bytes, transport.remaining_bytes)
-    fmt = _choose_format(info, url.rpartition("=")[2], context, limit)
-    destination = output.open("xb")
+    post = video_post(arguments.get("url"))
+    transport = DownloadHTTP(
+        context.max_download_bytes, site=post.site, cookiejar=YoutubeDLCookieJar()
+    )
+    if output.exists() or output.is_symlink():
+        raise FileExistsError(output)
+    complete = False
     try:
-        with destination:
-            try:
-                _copy_media(transport, fmt, destination, limit)
-            except HTTPError as exc:
-                exc.close()
-                if exc.code in (401, 403, 404, 410):
-                    raise _expired() from None
-                raise _network_failure() from None
-            except (
-                URLError,
-                HTTPException,
-                TimeoutError,
-                ConnectionError,
-                ssl.SSLError,
-            ):
-                raise _network_failure() from None
-        try:
-            properties = _verify(output, info, fmt, context)
-        except ToolError as exc:
-            if exc.code == "invalid_file":
-                raise _invalid_media() from None
-            raise
+        save = _save_youtube if post.site == "youtube" else _save_site
+        properties = save(post, transport, output, context)
+        complete = True
         return Product(properties, "yt-dlp", __version__)
-    except BaseException:
-        output.unlink(missing_ok=True)
+    except HTTPError as exc:
+        exc.close()
+        if exc.code in (401, 403, 404, 410):
+            raise _expired() from None
+        raise _network_failure() from None
+    except (URLError, HTTPException, TimeoutError, ConnectionError, ssl.SSLError):
+        raise _network_failure() from None
+    except ToolError as exc:
+        if exc.code == "invalid_file":
+            raise _invalid_media() from None
         raise
+    finally:
+        if not complete:
+            output.unlink(missing_ok=True)

@@ -36,7 +36,7 @@ On Windows the native engines were FFmpeg and ffprobe 9.1. On Debian 13 the test
 
 ## Reproducing the checks
 
-Run the default test suite offline after installing the test and download extras. With FFmpeg, ffprobe and Deno available, the acceptance client launches the local Task library and a fresh stdio MCP server. The live run downloads the publisher's public trailer into a temporary workspace. Use `--with-v1` when the separately packaged text-stats example is installed. [Acceptance client](../../tests/acceptance_download.py) · [CLI and operator configuration](../../README.md#download-a-public-youtube-video)
+Run the default test suite offline after installing the test and download extras. With FFmpeg, ffprobe and Deno available, the acceptance client launches the local Task library and a fresh stdio MCP server. The live run downloads the publisher's public trailer into a temporary workspace. Use `--with-v1` when the separately packaged text-stats example is installed. [Acceptance client](../../tests/acceptance_download.py) · [CLI and operator configuration](../../README.md#download-a-public-video)
 
 ```sh
 python -m pytest -q

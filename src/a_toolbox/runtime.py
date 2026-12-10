@@ -9,7 +9,7 @@ from jsonschema import Draft202012Validator
 from .config import Settings
 from .contracts import ToolError
 from .registry import Registry
-from .video_urls import URL_HINT, youtube_url
+from .video_urls import URL_HINT, video_post
 from .worker import supervise
 from .workspace import Workspace
 
@@ -67,11 +67,20 @@ class Runtime:
         limits = self.settings.limits
         try:
             if row.task.source_key == "url":
-                url = youtube_url(arguments["url"])
+                post = video_post(arguments["url"])
+                if post.site not in self.settings.download_sites:
+                    raise ToolError(
+                        "unsupported_url",
+                        "This video site is not enabled in this installation.",
+                    )
+                if hint := row.site_hints.get(post.site):
+                    raise ToolError(
+                        "dependency_unavailable", "This video site needs setup.", hint
+                    )
                 source = None
-                source_reference = {"url": url}
-                basename = "youtube-" + url.rsplit("=", 1)[1]
-                worker_arguments = {"url": url}
+                source_reference = {"url": post.url}
+                basename = f"{post.site}-{post.id}"
+                worker_arguments = {"url": post.url}
                 route = row.resolve("url", arguments)
             else:
                 source = self.workspace.source_path(arguments["path"])

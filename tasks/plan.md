@@ -1,4 +1,13 @@
-# HTML animation export
+# Public video platform expansion
+
+Extend `video_download(url)` in the existing downloader. The approved evaluation defines the eligible posts, direct and split-track handling, and a complete download and downstream frame check for each advertised site. [Platform plan and release criteria](../docs/evaluation/media-platform-expansion.md)
+
+1. Normalize native post links, scope each request and redirect to its own site, and run the YouTube regression suite.
+2. Exercise Facebook Reels and Pinterest video Pins against their native metadata and a bounded, verified MP4 transfer.
+3. Fetch compatible Bilibili picture and sound tracks under a shared budget and verify their local assembly and timing.
+4. Qualify publisher-permitted examples through the installed CLI, Task library and MCP server on Windows and Linux. Record the status of each platform and its outstanding requirements.
+
+## Previous HTML animation export
 
 Deliver `html_render_video` using the existing workspace and export flow. The release plan specifies the inputs, renderer, catalog and installed-package checks. Record the result of each segment in the engine evaluation. [Release plan](../docs/superpowers/plans/2026-12-07-html-animation.md) · [Evaluation](../docs/evaluation/html-animation.md)
 

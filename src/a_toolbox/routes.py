@@ -111,13 +111,13 @@ class Task:
         }
 
 
-class YouTubeDownloadTask(Task):
+class VideoDownloadTask(Task):
     source_key = "url"
     source_schema: ClassVar[dict] = {
         "type": "string",
         "minLength": 1,
         "maxLength": MAX_URL_LENGTH,
-        "description": "HTTPS link to a single public YouTube video.",
+        "description": "HTTPS link to one public video on a listed platform.",
     }
     output_schema = URL_RESULT_SCHEMA
 

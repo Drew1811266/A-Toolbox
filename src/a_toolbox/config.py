@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import models
 from .contracts import DEFAULT_MAX_DOWNLOAD_BYTES
+from .video_urls import QUALIFIED_SITES, SITE_NAMES
 
 ENGINE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,95}\Z")
 
@@ -33,6 +34,7 @@ class Settings:
     limits: Limits = field(default_factory=Limits)
     model_directory: Path = field(default_factory=models.default_directory)
     speech_model: str = models.DEFAULT
+    download_sites: frozenset[str] = QUALIFIED_SITES
 
     @classmethod
     def load(cls, workspace: Path, config: Path | None = None):
@@ -46,7 +48,7 @@ class Settings:
             config = local
         with config.open("rb") as stream:
             data = tomllib.load(stream)
-        if data.keys() - {"enabled", "engines", "limits", "models"}:
+        if data.keys() - {"enabled", "engines", "limits", "models", "download"}:
             raise ValueError("Unknown A-Toolbox configuration key.")
         enabled = data.get("enabled", list(cls.enabled))
         if not isinstance(enabled, list) or not all(
@@ -87,7 +89,21 @@ class Settings:
             if not isinstance(path, str) or not path.strip():
                 raise ValueError("models.directory must be a directory path.")
             directory = (config.parent / path).resolve()
-        return cls(root, frozenset(enabled), engines, limits, directory, name)
+        download = data.get("download", {})
+        if not isinstance(download, dict) or download.keys() - {"sites"}:
+            raise ValueError("Unknown setting in [download].")
+        sites = download.get("sites", list(QUALIFIED_SITES))
+        if (
+            not isinstance(sites, list)
+            or not sites
+            or not all(isinstance(site, str) and site in SITE_NAMES for site in sites)
+        ):
+            raise ValueError(
+                "download.sites must be a nonempty list of built-in video sites."
+            )
+        return cls(
+            root, frozenset(enabled), engines, limits, directory, name, frozenset(sites)
+        )
 
     def executable(self, name: str) -> str | None:
         if name in self.engine_paths:

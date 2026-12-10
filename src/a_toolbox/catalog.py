@@ -132,6 +132,28 @@ def conversion_list(routes):
     return f'<h3 data-i18n>Supported conversions</h3><ul class="conversion-list">{"".join(items)}</ul>'
 
 
+def video_site_list(entry):
+    if not entry.site_hints:
+        return ""
+    items = []
+    for site in entry.public()["sites"]:
+        hint = (
+            f'<p class="route-hint">{copy_text(site["hint"])}</p>'
+            if site["hint"]
+            else ""
+        )
+        pilot = " · " + copy_text("Pilot") if site["qualification"] == "pilot" else ""
+        items.append(
+            f'<li data-video-site="{escape(site["id"])}"><b>{escape(site["name"])}</b>'
+            f" · {copy_text(site['state'])}{pilot}{hint}</li>"
+        )
+    return (
+        '<h3 data-i18n>Video platforms</h3><ul class="conversion-list">'
+        + "".join(items)
+        + "</ul>"
+    )
+
+
 def task_html(entry, index, kinds, inputs, outputs, routes):
     task = entry.task
     state = escape(entry.state)
@@ -176,6 +198,7 @@ def task_html(entry, index, kinds, inputs, outputs, routes):
         <dl class="identity"><div><dt data-i18n>Agent tool</dt><dd><code>{escape(task.name)}</code></dd></div>
           <div><dt data-i18n>Plug-in</dt><dd><code>{escape(entry.provider.id)}</code></dd></div></dl>
 {conversion_list(routes)}
+{video_site_list(entry)}
         <h3 data-i18n>Parameters</h3><dl class="parameters">{parameters}</dl>
       </div>
     </details>"""

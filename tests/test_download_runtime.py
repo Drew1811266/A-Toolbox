@@ -268,7 +268,12 @@ def discovery(tmp_path, monkeypatch):
         path.touch()
         path.chmod(0o755)
         paths[name] = str(path)
-    settings = Settings(tmp_path, enabled=frozenset({"download"}), engine_paths=paths)
+    settings = Settings(
+        tmp_path,
+        enabled=frozenset({"download"}),
+        engine_paths=paths,
+        download_sites=frozenset({"youtube"}),
+    )
     versions = {"yt-dlp": "2026.12.6", "yt-dlp-ejs": "0.9.0"}
     probes = {
         ("deno", "--version"): "deno 2.3.0 (stable, release)\nv8 13.5\n",
@@ -339,6 +344,47 @@ def test_qualified_and_disabled_download_discovery_uses_only_local_tools(discove
         "deno": "2.3.0",
     }
     assert set(calls) == probes.keys()
+
+
+def test_site_readiness_uses_only_the_engines_needed_by_each_site(discovery):
+    options, _, probes, _ = discovery
+    paths = {**options.engine_paths, "deno": str(options.workspace / "absent")}
+    options = replace(
+        options,
+        download_sites=frozenset({"youtube", "bilibili", "facebook"}),
+        engine_paths=paths,
+    )
+    row = Registry(options).ready["video_download"]
+    sites = {s["id"]: s for s in row.public()["sites"]}
+    assert (
+        sites["youtube"]["state"] == "Needs setup"
+        and "Deno" in sites["youtube"]["hint"]
+    )
+    assert sites["facebook"]["state"] == "Ready"
+    assert (
+        sites["bilibili"]["state"] == "Needs setup"
+        and "mp4" in sites["bilibili"]["hint"]
+    )
+    probes["ffmpeg", "-muxers"] += "\n E mp4 MP4"
+    probes["ffmpeg", "-protocols"] += "  file\n"
+    row = Registry(replace(options, download_sites=frozenset({"bilibili"}))).ready[
+        "video_download"
+    ]
+    assert row.public()["sites"][0]["state"] == "Ready"
+
+
+def test_operator_site_selection_precedes_any_job(download):
+    download.settings = replace(
+        download.settings, download_sites=frozenset({"youtube"})
+    )
+    with pytest.raises(ToolError) as error:
+        asyncio.run(
+            download.call(
+                "video_download", {"url": "https://www.facebook.com/reel/123/"}
+            )
+        )
+    assert error.value.code == "unsupported_url"
+    assert not (download.workspace.root / "exports").exists()
 
 
 def test_zero_padded_calendar_version_from_the_official_wheel_is_ready(discovery):

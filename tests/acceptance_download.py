@@ -1,4 +1,4 @@
-"""Exercise the optional YouTube importer through the installed CLI and MCP server."""
+"""Exercise one permitted public video via the installed catalog and MCP server."""
 
 import argparse
 import asyncio
@@ -18,6 +18,7 @@ from mcp.client.stdio import stdio_client
 from PIL import Image
 
 from a_toolbox.config import Settings
+from a_toolbox.video_urls import video_post
 from a_toolbox.workspace import STAGING
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,10 +26,69 @@ TRAILER = "HOfdboHvshg"
 FEATURE = "YE7VzlLtp-4"
 
 
+async def check_catalog(path, browser, selected):
+    from playwright.async_api import async_playwright
+
+    async with async_playwright() as engine:
+        app = await engine.chromium.launch(
+            executable_path=browser, headless=True, chromium_sandbox=True
+        )
+        try:
+            context = await app.new_context(offline=True)
+            page = await context.new_page()
+            errors = []
+            remote = []
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+            page.on(
+                "request",
+                lambda req: (
+                    remote.append(req.url)
+                    if req.url.startswith(("https:", "http:"))
+                    else None
+                ),
+            )
+            await page.goto(path.as_uri())
+            card = page.locator('[data-operation="video_download"]')
+            titles = set()
+            for code in ("en", "zh-Hans", "es", "fr", "ja", "ko"):
+                if not await page.locator("#language").is_visible():
+                    await page.locator("#settings summary").click()
+                await page.select_option("#language", code)
+                for site in selected:
+                    await page.fill("#task-search", site["name"])
+                    assert await card.is_visible()
+                    if await card.get_attribute("open") is None:
+                        await card.locator("summary").click()
+                    entry = card.locator(f'li[data-video-site="{site["id"]}"]')
+                    assert (
+                        await entry.is_visible()
+                        and await entry.locator('[lang="en"]').count() == 0
+                    )
+                titles.add(await card.locator(".task-label strong").inner_text())
+                assert await page.locator("html").get_attribute("lang") == code
+            assert len(titles) == 6 and not remote and not errors, (
+                titles,
+                errors,
+                remote,
+            )
+            print(
+                json.dumps(
+                    {
+                        "catalog_languages": 6,
+                        "catalog_sites": [s["id"] for s in selected],
+                        "remote_requests": 0,
+                    }
+                ),
+                flush=True,
+            )
+        finally:
+            await app.close()
+
+
 async def check(options, workspace):
     settings = Settings.load(ROOT, options.config)
     video_id = FEATURE if options.long_film else TRAILER
-    watch = f"https://www.youtube.com/watch?v={video_id}"
+    url = options.url or f"https://youtu.be/{video_id}"
     providers = ["image", "media", "download"]
     if options.with_v1:
         providers.append("text_stats")
@@ -41,6 +101,8 @@ async def check(options, workspace):
     config.write_text(
         f"enabled = {json.dumps(providers)}\n[engines]\n"
         + "".join(f"{name} = {json.dumps(value)}\n" for name, value in engines.items())
+        + "[download]\n"
+        + f"sites = {json.dumps(sorted(settings.download_sites))}\n"
         + "[limits]\n"
         + "".join(f"{key} = {value}\n" for key, value in vars(settings.limits).items()),
         encoding="utf-8",
@@ -86,6 +148,11 @@ async def check(options, workspace):
         tools = {t.name: t for t in (await client.list_tools()).tools}
         status = (await client.call_tool("toolbox_status", {})).structuredContent
         row = next(r for r in status["tasks"] if r["id"] == "video_download")
+        assert {site["id"] for site in row["sites"]} == settings.download_sites
+        for site in row["sites"]:
+            assert f'data-video-site="{site["id"]}"' in page
+        if options.catalog_browser:
+            await check_catalog(Path(page_path), options.catalog_browser, row["sites"])
         assert "image_resize" in tools
         if options.with_v1:
             name = next(
@@ -131,29 +198,50 @@ async def check(options, workspace):
             return
 
         began = time.monotonic()
+        existing = set((workspace / "exports").rglob("*"))
         reply = await client.call_tool(
             "video_download",
-            {"url": f"https://youtu.be/{video_id}"},
+            {"url": url},
             read_timeout_seconds=timedelta(
                 seconds=settings.limits.timeout_seconds + 25
             ),
         )
+        if options.expect_error:
+            assert (
+                reply.isError
+                and reply.structuredContent["error"]["code"] == options.expect_error
+            ), reply
+            staging = workspace / "exports" / STAGING
+            # The POSIX file lock keeps its inode between jobs. A failed job
+            # may create the registry, but must leave no job or media file.
+            created = set((workspace / "exports").rglob("*")) - existing
+            assert created <= {staging, staging / "registry.lock"}, created
+            print(
+                json.dumps({"error": options.expect_error, "published": False}),
+                flush=True,
+            )
+            return
         assert not reply.isError, reply.structuredContent
+        post = video_post(url)
         result = reply.structuredContent
         assert (
-            result["source"] == {"url": watch}
+            result["source"] == {"url": post.url}
             and result["output"]["mime_type"] == "video/mp4"
         )
         video = workspace / result["output"]["path"]
         assert (
-            video.name == f"youtube-{video_id}.mp4"
+            video.name == f"{post.site}-{post.id}.mp4"
             and video.resolve().is_relative_to(workspace / "exports")
         )
         assert video.stat().st_size == result["output"]["bytes"] > 0
         with video.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         frame = await client.call_tool(
-            "video_frame", {"path": result["output"]["path"], "time_ms": 1000}
+            "video_frame",
+            {
+                "path": result["output"]["path"],
+                "time_ms": min(1000, int(result["properties"]["duration_ms"]) // 2),
+            },
         )
         assert not frame.isError, frame.structuredContent
         frame_path = frame.structuredContent["output"]["path"]
@@ -177,7 +265,8 @@ async def check(options, workspace):
         print(
             json.dumps(
                 {
-                    "video_id": video_id,
+                    "site": post.site,
+                    "video_id": post.id,
                     "bytes": video.stat().st_size,
                     "sha256": digest,
                     "properties": result["properties"],
@@ -193,9 +282,20 @@ async def check(options, workspace):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument(
+        "--catalog-browser",
+        help="Also exercise all six languages in this Chromium executable.",
+    )
+    target = cli.add_mutually_exclusive_group()
+    target.add_argument(
+        "--url", help="A public video that the publisher permits saving."
+    )
+    target.add_argument(
         "--long-film",
         action="store_true",
         help="Use the full Big Buck Bunny film in place of Blender's shorter Sintel trailer.",
+    )
+    cli.add_argument(
+        "--expect-error", help="Verify the named typed error and cleanup for this URL."
     )
     cli.add_argument(
         "--installed",

@@ -1,4 +1,4 @@
-"""Bounded HTTPS requests for the dedicated YouTube extractor and its media CDN."""
+"""Bounded HTTPS requests to the selected site's page and media servers."""
 
 import http.client
 import ipaddress
@@ -18,6 +18,22 @@ from urllib.request import (
 from ..contracts import ToolError
 
 METADATA_HOSTS = {"www.youtube.com", "youtubei.googleapis.com", "i.ytimg.com"}
+_PAGE_HOSTS = {
+    "youtube": METADATA_HOSTS,
+    "facebook": {"www.facebook.com", "m.facebook.com"},
+    "pinterest": {"www.pinterest.com"},
+    "bilibili": {"www.bilibili.com", "api.bilibili.com"},
+}
+_MEDIA_SUFFIXES = {
+    "youtube": (".googlevideo.com",),
+    "facebook": (".fbcdn.net",),
+    "pinterest": (),
+    "bilibili": (".bilivideo.com", ".bilivideo.cn"),
+}
+_MEDIA_HOSTS = {
+    "pinterest": {"v1.pinimg.com", "v.pinimg.com"},
+    "bilibili": {"upos-hz-mirrorakam.akamaized.net"},
+}
 METADATA_BYTES = 8 * 1024 * 1024
 REDIRECTS = {301, 302, 303, 307, 308}
 
@@ -28,7 +44,7 @@ def _blocked():
     )
 
 
-def allowed_host(url, *, media):
+def allowed_host(url, *, media, site="youtube"):
     try:
         parts = urlsplit(url)
         host = parts.hostname or ""
@@ -44,12 +60,19 @@ def allowed_host(url, *, media):
             raise _blocked()
     except ValueError as exc:
         raise _blocked() from exc
-    if host.endswith(".googlevideo.com") and all(
-        label and len(label) <= 63 and label.replace("-", "").isalnum()
-        for label in host.split(".")
-    ):
+    if not media and host in _PAGE_HOSTS.get(site, ()):
         return host
-    if not media and host in METADATA_HOSTS:
+    # YouTube's extractor also probes its delivery CDN during extraction.
+    if (media or site == "youtube") and (
+        host in _MEDIA_HOSTS.get(site, ())
+        or (
+            host.endswith(_MEDIA_SUFFIXES.get(site, ()))
+            and all(
+                label and len(label) <= 63 and label.replace("-", "").isalnum()
+                for label in host.split(".")
+            )
+        )
+    ):
         return host
     raise _blocked()
 
@@ -124,7 +147,7 @@ def _too_large():
 
 
 class _Body:
-    def __init__(self, response, budget, limit, method):
+    def __init__(self, response, budget, limit, method, *, media):
         self._response = response
         self._budget = budget
         self._remaining = limit
@@ -142,7 +165,8 @@ class _Body:
             self._expected = int(value)
             if self._expected > min(limit, budget.remaining_bytes):
                 raise _too_large()
-        if self.headers.get("Content-Encoding", "identity").lower() != "identity":
+        encoding = self.headers.get("Content-Encoding", "identity").lower()
+        if encoding != "identity" and (media or encoding != "gzip"):
             raise ToolError(
                 "invalid_output",
                 "The video server returned an unsupported content encoding.",
@@ -197,7 +221,8 @@ class _Body:
 
 
 class DownloadHTTP:
-    def __init__(self, max_bytes, *, cookiejar=None):
+    def __init__(self, max_bytes, *, cookiejar=None, site="youtube"):
+        self.site = site
         self.remaining_bytes = max_bytes
         self.cookiejar = CookieJar() if cookiejar is None else cookiejar
         self._opener = build_opener(
@@ -243,7 +268,7 @@ class DownloadHTTP:
             and not k.lower().startswith(("proxy-", "ytdl-"))
         }
         headers["Accept-Encoding"] = "identity"
-        host = allowed_host(url, media=media)
+        host = allowed_host(url, media=media, site=self.site)
         for hop in range(6):
             self._requests += 1
             if self._requests > 128:
@@ -263,7 +288,7 @@ class DownloadHTTP:
                             "The video redirect could not be followed.",
                         )
                     url = urljoin(url, location)
-                    next_host = allowed_host(url, media=media)
+                    next_host = allowed_host(url, media=media, site=self.site)
                     if exc.code == 303 or (exc.code in (301, 302) and method == "POST"):
                         method, data = "GET", None
                     if host != next_host:
@@ -282,7 +307,7 @@ class DownloadHTTP:
             if max_response_bytes is not None:
                 limit = min(limit, max_response_bytes)
             try:
-                body = _Body(response, self, limit, method)
+                body = _Body(response, self, limit, method, media=media)
             except BaseException:
                 response.close()
                 raise

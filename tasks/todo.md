@@ -1,4 +1,23 @@
-# HTML animation export checks
+# Public video platform expansion checks
+
+- [x] Validate canonical post links, per-site network boundaries and compatibility with existing YouTube calls.
+- [x] Exercise the direct-file adapters and the Bilibili split-track adapter, including rejection and cleanup.
+- [x] Verify each default platform through the installed software and record package and catalog results. [Evaluation](../docs/evaluation/media-platform-expansion.md#release-decision)
+
+The default set is YouTube and Bilibili. A Bilibili-only installation also passed without Deno. Facebook Reels and Pinterest have explicit operator opt-ins while a positive publisher-offered export is outstanding. A 23-part Bilibili post, a supporter-only upload and a sign-in-only upload produced the expected errors through installed MCP and left no job files. RedNote, Vimeo and X remain under evaluation.
+
+### Version 0.7.0 distributions
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `a_toolbox-0.7.0-py3-none-any.whl` | 173,006 | `4357c45cc0a4aec19dd888e09a58dc9ff8a89da70df81f761c747e106e98caa6` |
+| `a_toolbox-0.7.0.tar.gz` | 846,220 | `436a6c8a44a9d561d1ceec78c7988f92a49f85b8ed7d5d5ffd4d803b932cbbc9` |
+
+Both archives contain the same 50 application files. The installed release suites passed 442 tests on Windows and 475 on Debian, with platform-specific and optional prerequisites accounting for the skips. Python 3.11.16 passed all 192 downloader tests. [Package acceptance results](../docs/evaluation/media-platform-expansion.md#packaged-release-checks)
+
+After adding the evaluation to the source archive, all 56 hashed wheel members still matched the previously tested installation. Clean installs of the two final artifacts repeated the *Spring* download, frame extraction, thumbnail and six-language browser check. Windows took 7.66 s from wheel and 5.33 s from source for the media chain. Debian took 6.17 s and 6.39 s respectively. Each catalog showed the two default sites and made zero remote requests.
+
+## Previous HTML animation export checks
 
 - [x] The HTML and its declared assets share one snapshot byte budget. Invalid paths, missing files and cancellation leave the workspace usable.
 - [x] The isolated browser renders CSS, Web Animations and Canvas at the requested timestamps and the provider verifies the MP4.
