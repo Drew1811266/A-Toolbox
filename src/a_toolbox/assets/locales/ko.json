@@ -1,4 +1,11 @@
 {
+  "Task details": "작업 세부 정보",
+  "Example": "예시",
+  "Cited lines": "인용된 줄",
+  "Page {page}": "{page}페이지",
+  "Page {page} · Line {line}": "{page}페이지 · {line}번째 줄",
+  "Blue mug on a wooden surface": "나무 표면 위에 놓인 파란색 머그잔",
+  "The same blue mug with its background removed": "배경을 제거한 같은 파란색 머그잔",
   "Install the ocr extra for scanned PDFs.": "스캔한 PDF를 읽으려면 ocr 추가 패키지를 설치하세요.",
   "Embedded text": "내장 텍스트",
   "Printed English OCR": "인쇄된 영어 텍스트 OCR",

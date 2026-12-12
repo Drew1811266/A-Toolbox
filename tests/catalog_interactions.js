@@ -1,6 +1,7 @@
 // Runs after the packaged catalog script in a temporary file opened by Chromium.
 (() => {
   const byId = id => document.getElementById(id);
+  const details = task => byId(task.querySelector("summary").getAttribute("aria-controls"));
   const visible = () => Array.from(document.querySelectorAll(".task:not([hidden])"),
     task => task.dataset.operation).sort().join(" ");
   const check = (condition, message) => { if (!condition) throw new Error(message); };
@@ -25,19 +26,18 @@
     change("availability", "Needs setup");
     expect("media_generate_subtitles");
     const subtitle = document.querySelector('[data-operation="media_generate_subtitles"]');
-    check(!subtitle.open && subtitle.querySelector(".remedy").innerText.includes("Install"), "Setup hint");
+    check(subtitle.open && details(subtitle).querySelector(".remedy").innerText.includes("Install"), "Selected task setup hint");
     subtitle.querySelector("summary").click();
-    check(subtitle.open && subtitle.innerText.includes("language"), "Tool details");
-    check(subtitle.innerText.includes("Optional") && subtitle.innerText.includes("Required"), "Parameters");
+    check(subtitle.open && details(subtitle).innerText.includes("language"), "Tool details");
+    check(details(subtitle).innerText.includes("Optional") && details(subtitle).innerText.includes("Required"), "Parameters");
 
-    document.querySelector('button[data-kind="audio"]').click();
+    change("file-type", "audio");
     expect("media_generate_subtitles");
-    check(byId("file-type").value === "audio", "Desktop filter updates mobile filter");
+    check(byId("file-type").value === "audio", "Input filter");
     change("file-type", "other");
     expect();
     check(!byId("no-match").hidden && byId("task-list").hidden, "No-match state");
-    check(document.querySelector('button[data-kind="other"]').getAttribute("aria-pressed") === "true",
-      "Mobile filter updates desktop filter");
+    check(byId("task-inspector").hidden && byId("task-inspector").childElementCount === 0, "Empty inspector");
 
     byId("reset").click();
     check(byId("result-count").textContent === `${taskCount} tasks` && byId("reset").hidden, "Clear filters");
@@ -49,15 +49,15 @@
     byId("reset").click();
 
     const download = document.querySelector('[data-operation="video_download"]');
-    document.querySelector('button[data-kind="url"]').click();
+    change("file-type", "url");
     expect("video_download");
     check(byId("file-type").value === "url", "Web links filter");
     change("availability", "Ready");
     expect();
     change("availability", "Needs setup");
     download.querySelector("summary").click();
-    check(download.querySelector(".identity code").textContent === "video_download", "Download MCP tool name");
-    check(download.querySelector(".parameters dt code").textContent === "url", "Download URL parameter");
+    check(details(download).querySelector(".identity code").textContent === "video_download", "Download MCP tool name");
+    check(details(download).querySelector(".parameters dt code").textContent === "url", "Download URL parameter");
     const setupHints = new Set();
     for (const [locale, verb, network] of [
       ["en", "download", "Internet"],
@@ -70,10 +70,10 @@
       change("task-search", verb);
       expect("video_download");
       change("language", locale);
-      check(download.querySelector(".description").textContent.includes(network), "Download internet requirement in " + locale);
-      check(download.querySelector(".from").textContent.includes("YouTube") && download.querySelector(".to").textContent.includes("MP4"),
+      check(details(download).querySelector(".description").textContent.includes(network), "Download internet requirement in " + locale);
+      check(details(download).querySelector(".from").textContent.includes("YouTube") && details(download).querySelector(".to").textContent.includes("MP4"),
         "Download input and output in " + locale);
-      const hint = download.querySelector(".remedy").innerText;
+      const hint = details(download).querySelector(".remedy").innerText;
       check(hint.includes("yt-dlp") && hint.includes("EJS") && hint.includes("download"), "Dependency names in " + locale);
       setupHints.add(hint);
       change("task-search", "video_download");
@@ -117,11 +117,11 @@
       change("language", locale);
       check(document.documentElement.lang === locale && document.querySelector("h1").textContent === title, "Localized heading for " + locale);
       check(byId("task-search").value === "MP4" && byId("file-type").value === "video" && byId("availability").value === "Needs setup", "Filters survived switch");
-      check(subtitle.open && subtitle.querySelector(".status").textContent.trim() === status, "Open details and translated availability");
-      const hint = subtitle.querySelector(".remedy").innerText;
+      check(subtitle.open && details(subtitle).querySelector(".status").textContent.trim() === status, "Open details and translated availability");
+      const hint = details(subtitle).querySelector(".remedy").innerText;
       const install = {"zh-Hans": "安装", es: "Instala ", fr: "Installez ", ja: "インストール", ko: "설치"};
       check(hint.includes(install[locale]) && hint.includes("engines.whisper-cli"), "Localized setup for " + locale);
-      check(!subtitle.querySelector(".parameters").innerText.includes("Spoken language."), "Parameter help translated");
+      check(!details(subtitle).querySelector(".parameters").innerText.includes("Spoken language."), "Parameter help translated");
       change("task-search", query);
       expect("media_generate_subtitles");
       change("task-search", "english subtitles");
@@ -138,13 +138,13 @@
     expect("media_generate_subtitles");
     change("task-search", "image d'une video");
     expect("video_frame");
-    check(subtitle.querySelector(".identity code").textContent === "media_generate_subtitles", "Exact MCP identifier");
-    check(subtitle.querySelector(".parameters").innerText.includes("en"), "Exact language argument");
+    check(details(subtitle).querySelector(".identity code").textContent === "media_generate_subtitles", "Exact MCP identifier");
+    check(details(subtitle).querySelector(".parameters").textContent.includes("en"), "Exact language argument");
     change("task-search", "Export project notes");
     expect("notes.png");
     const extension = document.querySelector('[data-operation="notes.png"]');
     check(extension.querySelector(".task-label strong").lang === "en", "Fallback language on extension copy");
-    check(extension.querySelector(".remedy").textContent === "Activez l’extension project dans la configuration du projet.", "Translated plug-in hint with literal provider ID");
+    check(details(extension).querySelector(".remedy").textContent === "Activez l’extension project dans la configuration du projet.", "Translated plug-in hint with literal provider ID");
     change("task-search", "no-such-format");
     check(byId("result-count").textContent === "0 tâche" && !byId("no-match").hidden, "French empty result");
     byId("settings").open = true;

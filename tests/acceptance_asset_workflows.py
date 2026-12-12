@@ -38,6 +38,12 @@ async def check_library(catalog, browser):
             context = await app.new_context(offline=True)
             page = await context.new_page()
             await page.goto(catalog.as_uri())
+            ready_tools = await page.locator('.task[data-state="Ready"]').evaluate_all(
+                """rows => rows.map(row => {
+                  const id = row.querySelector("summary").getAttribute("aria-controls");
+                  return document.getElementById(id).querySelector(".identity code").textContent;
+                })"""
+            )
             titles = {name: set() for name in OPERATIONS}
             for locale in ("en", "zh-Hans", "es", "fr", "ja", "ko"):
                 if not await page.locator("#language").is_visible():
@@ -51,6 +57,7 @@ async def check_library(catalog, browser):
                         await card.locator(".task-label strong").inner_text()
                     )
             assert all(len(values) == 6 for values in titles.values()), titles
+            return set(ready_tools)
         finally:
             await app.close()
 
@@ -89,8 +96,11 @@ async def check(workspace, options):
         f'data-operation="{name}"' in catalog.read_text(encoding="utf-8")
         for name in OPERATIONS
     )
-    if options.catalog_browser:
+    ready_tools = (
         await check_library(catalog, options.catalog_browser)
+        if options.catalog_browser
+        else None
+    )
     if options.project:
         cfg = tomllib.loads((ROOT / ".codex/config.toml").read_text())["mcp_servers"][
             "a_toolbox"
@@ -111,6 +121,8 @@ async def check(workspace, options):
     ):
         await client.initialize()
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+        if ready_tools is not None:
+            assert ready_tools == set(tools) - {"toolbox_status"}
         assert {"asset_inspect", "document_extract", "asset_search"} <= tools.keys()
 
         async def export(name, **kwargs):

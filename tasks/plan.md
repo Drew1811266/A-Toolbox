@@ -1,4 +1,8 @@
-# Agent asset workflows
+# Task library visual redesign
+
+The approved redesign combines a searchable desktop list and inline phone disclosures with input and output examples from real A-Toolbox exports. The release evaluation records the layout, interaction and packaged checks for each phase. [Approved design](task-library-redesign/README.md) · [Release evaluation](../docs/evaluation/task-library-redesign.md)
+
+## Previous agent asset workflows
 
 Build the four approved workflows in the existing local MCP server. Each produces an ordinary workspace export. Verify the installed package and the six-language Task library before closing the release. [Implementation plan](../docs/superpowers/plans/2026-12-10-agent-asset-workflows.md)
 

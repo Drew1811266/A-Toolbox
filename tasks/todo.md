@@ -1,4 +1,11 @@
-# Agent asset workflow checks
+# Task library redesign checks
+
+- [x] Implement the approved white split view and phone disclosures using the installed registry.
+- [x] Verify search, availability filters, selection, empty results and third-party tools.
+- [x] Check both real examples, setup instructions, Settings and all six languages.
+- [x] Qualify fresh wheel and source installations through the local browser page and MCP. [Release evaluation](../docs/evaluation/task-library-redesign.md)
+
+## Previous agent asset workflow checks
 
 - [x] Inspect real images, documents and movies, including a movie with an extra track.
 - [x] Extract native and scanned page citations and preserve neighboring price rows.

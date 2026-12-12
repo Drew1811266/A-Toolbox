@@ -1,4 +1,11 @@
 {
+  "Task details": "Détails de la tâche",
+  "Example": "Exemple",
+  "Cited lines": "Lignes citées",
+  "Page {page}": "Page {page}",
+  "Page {page} · Line {line}": "Page {page} · Ligne {line}",
+  "Blue mug on a wooden surface": "Un mug bleu sur une surface en bois",
+  "The same blue mug with its background removed": "Le même mug bleu sur fond transparent",
   "Install the ocr extra for scanned PDFs.": "Installez le supplément ocr pour lire les PDF numérisés.",
   "Embedded text": "Texte intégré",
   "Printed English OCR": "OCR de texte anglais imprimé",

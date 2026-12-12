@@ -1,4 +1,11 @@
 {
+  "Task details": "タスクの詳細",
+  "Example": "例",
+  "Cited lines": "引用行",
+  "Page {page}": "{page} ページ",
+  "Page {page} · Line {line}": "{page} ページ · {line} 行目",
+  "Blue mug on a wooden surface": "木の台に置かれた青いマグカップ",
+  "The same blue mug with its background removed": "背景を取り除いた同じ青いマグカップ",
   "Install the ocr extra for scanned PDFs.": "スキャンした PDF を読むには ocr の追加依存関係をインストールしてください。",
   "Embedded text": "埋め込みテキスト",
   "Printed English OCR": "印刷された英語の OCR",

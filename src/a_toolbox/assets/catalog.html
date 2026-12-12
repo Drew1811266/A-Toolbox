@@ -8,71 +8,56 @@
   <style>$styles</style>
 </head>
 <body>
+  $icons
   <a class="skip-link" href="#library" data-i18n>Skip to task library</a>
-  <div class="shell">
-    <aside class="sidebar" aria-label="Library navigation" data-i18n-aria>
-      <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i></span>A-Toolbox</div>
-      <nav class="type-nav" data-enhance hidden aria-labelledby="input-heading">
-        <h2 id="input-heading" data-i18n>Browse by input</h2>
-        <div class="nav-items">$buttons</div>
-      </nav>
-      <div class="snapshot">
-        <span class="clock" aria-hidden="true"></span>
-        <div>$snapshot</div>
+  <header class="masthead">
+    <div class="brand"><svg class="icon" aria-hidden="true"><use href="#icon-toolbox"/></svg>A-Toolbox</div>
+    <details class="settings" id="settings">
+      <summary><svg class="icon" aria-hidden="true"><use href="#icon-settings"/></svg><span data-i18n>Settings</span></summary>
+      <div class="settings-panel">
+        <div data-enhance hidden><label for="language" data-i18n>Language</label>
+          <div class="select-field"><select id="language">$languages</select></div>
+          <p id="session-language" role="status" data-i18n hidden>Your language choice applies to this visit.</p>
+        </div>
+        <p class="readiness" data-ready="$ready"><span id="readiness-text">$ready of $total ready</span></p>
+        <div class="snapshot">$snapshot</div>
       </div>
-    </aside>
-
-    <main id="library" tabindex="-1">
-      <header class="page-head"><h1 data-i18n>Task library</h1>
-        <p class="readiness $readiness_class" data-ready="$ready"><span aria-hidden="true"></span><span id="readiness-text">$ready of $total ready</span></p>
-        <details class="settings" id="settings" data-enhance hidden>
-          <summary><span class="globe" aria-hidden="true"></span><span data-i18n>Settings</span></summary>
-          <div class="settings-panel">
-            <label for="language" data-i18n>Language</label>
-            <div class="select-field"><select id="language">$languages</select></div>
-            <p id="session-language" role="status" data-i18n hidden>Your language choice applies to this visit.</p>
-          </div>
-        </details>
-      </header>
+    </details>
+  </header>
+  <main id="library" tabindex="-1">
+    <section class="browser" aria-labelledby="library-title">
+      <h1 id="library-title" data-i18n>Task library</h1>
 $issues
       <div class="toolbar" role="search" aria-label="Find a task" data-i18n-aria data-enhance hidden>
         <label class="search-field" for="task-search">
-          <span class="magnifier" aria-hidden="true"></span>
+          <svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>
           <span class="sr-only" data-i18n>Search tasks, formats, or tool names</span>
-          <input id="task-search" type="search" placeholder="Search tasks, formats, or tool names"
-                 data-i18n-placeholder autocomplete="off" spellcheck="false" aria-controls="task-list">
+          <input id="task-search" type="search" placeholder="Search tasks, formats, or tool names" data-i18n-placeholder
+                 autocomplete="off" spellcheck="false" aria-controls="task-list">
         </label>
-        <label class="select-field mobile-type"><span class="sr-only" data-i18n>Input type</span>
-          <select id="file-type" aria-controls="task-list">$kind_options</select>
-        </label>
-        <label class="select-field availability">
-          <span class="filter-glyph" aria-hidden="true"></span><span class="sr-only" data-i18n>Availability</span>
-          <select id="availability" aria-controls="task-list">
-            <option value="" data-i18n>All statuses</option>$status_options
-          </select>
-        </label>
+        <div class="filters">
+          <label class="select-field"><span class="sr-only" data-i18n>Input type</span>
+            <select id="file-type" aria-controls="task-list">$kind_options</select>
+          </label>
+          <label class="select-field"><span class="sr-only" data-i18n>Availability</span>
+            <select id="availability" aria-controls="task-list"><option value="" data-i18n>All statuses</option>$status_options</select>
+          </label>
+        </div>
       </div>
       <noscript><p class="fallback">All registered tasks are listed below. Use your browser’s Find command to search.</p></noscript>
-
-      <section class="results" aria-labelledby="group-title">
-        <div class="result-head">
-          <h2 id="group-title">All tasks</h2>
-          <p id="result-count" role="status" aria-live="polite" aria-atomic="true">$result_count</p>
-          <button type="button" class="reset" id="reset" data-i18n hidden>Clear filters</button>
-        </div>
-        <div class="task-list" id="task-list"$list_hidden>
-          <div class="column-head" aria-hidden="true"><span data-i18n>Task</span><span data-i18n>Input and output</span><span data-i18n>Availability</span></div>
-$rows
-        </div>
+      <div class="result-head">
+        <p id="result-count" role="status" aria-atomic="true">$result_count</p>
+        <button type="button" class="reset" id="reset" data-i18n hidden>Clear filters</button>
+      </div>
+      <div class="task-list" id="task-list"$list_hidden>$rows</div>
 $no_tasks
-        <div class="empty" id="no-match" hidden>
-          <span class="empty-symbol" aria-hidden="true"><i class="magnifier"></i></span>
-          <h3 data-i18n>No matching tasks</h3>
-          <p data-i18n>Try another search or clear the filters.</p>
-        </div>
-      </section>
-    </main>
-  </div>
+      <div class="empty" id="no-match" hidden>
+        <h2 data-i18n>No matching tasks</h2>
+        <p data-i18n>Try another search or clear the filters.</p>
+      </div>
+    </section>
+    <section id="task-inspector" class="inspector" aria-label="Task details" data-i18n-aria hidden></section>
+  </main>
   <script id="language-packs" type="application/json">$translations</script>
   <script>$script</script>
 </body>

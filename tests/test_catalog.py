@@ -1,7 +1,9 @@
+import base64
 import json
 from dataclasses import replace
 from html.parser import HTMLParser
 from importlib.resources import files
+from pathlib import Path
 from string import Formatter
 from types import SimpleNamespace
 
@@ -132,6 +134,34 @@ def test_empty_registry_explains_the_empty_library():
     assert "No tasks are registered" in page
 
 
+def test_catalog_includes_verified_examples_only_for_their_own_tasks():
+    root = Path(__file__).resolve().parents[1]
+    examples = root / "tasks/task-library-redesign/examples"
+    rows = [
+        Row(provider, task, "Ready", "")
+        for provider in builtins()
+        for task in provider.tasks
+        if task.name in {"image_remove_background", "document_extract"}
+    ]
+    html = render(SimpleNamespace(rows=rows, issues=[]))
+    for mime, path in [
+        ("jpeg", root / "tests/fixtures/matting/mug.jpg"),
+        ("png", examples / "mug-cutout.png"),
+    ]:
+        data = base64.b64encode(path.read_bytes()).decode("ascii")
+        assert html.count(f"data:image/{mime};base64,{data}") == 1
+    cited = json.loads((examples / "catalog-pages.json").read_bytes())["pages"][1]
+    for line in cited["lines"]:
+        assert f"Page 2 · Line {line['line']}" in html
+        assert line["text"] in html
+    other = [
+        replace(row, provider=replace(row.provider, id="third_party")) for row in rows
+    ]
+    custom = render(SimpleNamespace(rows=other, issues=[]))
+    assert 'class="example"' not in custom and "data:image/" not in custom
+    assert 'class="parameters"' in custom
+
+
 class SourceMessages(HTMLParser):
     def __init__(self):
         super().__init__()
@@ -149,6 +179,8 @@ class SourceMessages(HTMLParser):
             self.messages.add(attrs["aria-label"])
         if "data-i18n-placeholder" in attrs:
             self.messages.add(attrs["placeholder"])
+        if "data-i18n-alt" in attrs:
+            self.messages.add(attrs["alt"])
 
     def handle_data(self, data):
         if self.capture and data.strip():

@@ -1,4 +1,11 @@
 {
+  "Task details": "任务详情",
+  "Example": "示例",
+  "Cited lines": "带引文的文本行",
+  "Page {page}": "第 {page} 页",
+  "Page {page} · Line {line}": "第 {page} 页 · 第 {line} 行",
+  "Blue mug on a wooden surface": "木质台面上的蓝色马克杯",
+  "The same blue mug with its background removed": "移除背景后的同一个蓝色马克杯",
   "Install the ocr extra for scanned PDFs.": "请安装 ocr 扩展依赖以读取扫描版 PDF。",
   "Embedded text": "内嵌文本",
   "Printed English OCR": "印刷体英文 OCR",

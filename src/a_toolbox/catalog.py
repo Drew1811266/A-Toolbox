@@ -1,7 +1,7 @@
+import base64
 import json
 import os
 import tempfile
-from collections import Counter
 from datetime import datetime
 from hashlib import sha256
 from html import escape
@@ -11,6 +11,8 @@ from string import Template
 
 from .library_tasks import FolderTask
 from .messages import Message
+
+ASSETS = files("a_toolbox").joinpath("assets")
 
 LANGUAGES = {
     "en": "English",
@@ -49,10 +51,6 @@ STATES = {
     "Disabled": "disabled",
     "Unavailable": "unavailable",
 }
-
-
-def glyph(kind):
-    return f'<span class="glyph glyph-{kind}" aria-hidden="true"><i></i></span>'
 
 
 def copy_text(value):
@@ -185,6 +183,72 @@ def mode_list(entry):
     )
 
 
+def example_html(provider, operation):
+    if (provider, operation) == ("image", "image_remove_background"):
+        tiles = []
+        for direction, caption, filename, mime, alt in (
+            (
+                "Input",
+                "JPEG",
+                "example-mug.jpg",
+                "jpeg",
+                "Blue mug on a wooden surface",
+            ),
+            (
+                "Output",
+                "Transparent PNG",
+                "example-mug-cutout.png",
+                "png",
+                "The same blue mug with its background removed",
+            ),
+        ):
+            encoded = base64.b64encode(ASSETS.joinpath(filename).read_bytes()).decode(
+                "ascii"
+            )
+            label = caption if caption == "JPEG" else copy_text(caption)
+            tiles.append(
+                f"<figure><figcaption>{copy_text(direction)} · {label}</figcaption>"
+                f'<img width="640" height="512" class="sample-{mime}" alt="{alt}" data-i18n-alt '
+                f'src="data:image/{mime};base64,{encoded}"></figure>'
+            )
+    elif (provider, operation) == ("library", "document_extract"):
+        sample = json.loads(ASSETS.joinpath("example-citations.json").read_bytes())[
+            "pages"
+        ][1]
+        page = sample["page"]
+        source_lines = []
+        cited_lines = []
+        for line in sample["lines"]:
+            name, price = line["text"].rsplit(" ", 1)
+            source_lines.append(
+                f"<li><span>{escape(name)}</span> <span>{escape(price)}</span></li>"
+            )
+            citation = Message(
+                "Page {page} · Line {line}", page=page, line=line["line"]
+            )
+            cited_lines.append(
+                f'<li><small>{copy_text(citation)}</small><p lang="en">{escape(line["text"])}</p></li>'
+            )
+        tiles = [
+            (
+                f'<figure><figcaption>{copy_text("Input")} · PDF</figcaption><div class="paper">'
+                f"<small>{copy_text(Message('Page {page}', page=page))}</small>"
+                f'<ul class="source-lines" lang="en">{"".join(source_lines)}</ul></div></figure>'
+            ),
+            (
+                f"<figure><figcaption>{copy_text('Output')} · {copy_text('Cited lines')}</figcaption>"
+                f'<ul class="cited-lines">{"".join(cited_lines)}</ul></figure>'
+            ),
+        ]
+    else:
+        return ""
+    return (
+        '<section class="example"><h3 data-i18n>Example</h3><div class="examples">'
+        + "".join(tiles)
+        + "</div></section>"
+    )
+
+
 def task_html(entry, index, kinds, inputs, outputs, routes):
     task = entry.task
     state = escape(entry.state)
@@ -194,13 +258,27 @@ def task_html(entry, index, kinds, inputs, outputs, routes):
         for name, rule in schema["properties"].items()
     )
     hint = ""
-    described_by = f"description-{index} route-{index} state-{index}"
     if entry.hint or routes:
         selected_hint = '<span class="selected-hint" hidden></span>' if routes else ""
         hidden = "" if entry.hint else " hidden"
         hint = f'<span class="remedy" id="hint-{index}"{hidden}>{copy_text(entry.hint)}{selected_hint}</span>'
-        described_by += f" hint-{index}"
-    kind = kinds[0] if len(kinds) == 1 else "mixed"
+    kind = kinds[0] if len(kinds) == 1 else "other"
+    icon = {
+        "image_resize": "resize",
+        "image_remove_background": "image",
+        "image_convert": "convert",
+        "video_convert": "convert",
+        "audio_convert": "convert",
+        "document_convert": "convert",
+        "asset_inspect": "inspect",
+        "asset_search": "folder",
+        "video_download": "download",
+        "video_detect_cuts": "cuts",
+        "media_generate_subtitles": "captions",
+        "document_extract": "document",
+        "text_to_speech": "audio",
+        "html_render_video": "video",
+    }.get(task.name, kind)
     badge, badge_class = entry.state, STATES.get(entry.state, "unavailable")
     if len({route["state"] for route in routes}) > 1:
         badge = Message(
@@ -209,35 +287,43 @@ def task_html(entry, index, kinds, inputs, outputs, routes):
             total=len(routes),
         )
         badge_class = "setup"
+    example = example_html(entry.provider.id, task.name)
+    modes = mode_list(entry)
+    mode_setup = any(entry.mode_hints.values())
+    formats = f"""<div class="route">
+        <div class="from"><b data-i18n>Input</b>{copy_text(task.input_label)}</div>
+        <div class="to"><b data-i18n>Output</b>{copy_text(task.output_label)}</div>
+{'<p class="selected-conversions" hidden></p>' if routes else ""}
+      </div>"""
     return f"""
     <details class="task" data-operation="{escape(task.name)}" data-state="{state}"
              data-kinds="{" ".join(kinds)}" data-inputs="{escape(" ".join(inputs))}" data-outputs="{escape(" ".join(outputs))}">
-      <summary aria-labelledby="title-{index}" aria-describedby="{described_by}">
-        <span class="task-symbol tone-{kind}">{glyph(kind)}</span>
-        <span class="task-label"><strong id="title-{index}" data-i18n>{escape(task.title)}</strong>
-          <span class="description" id="description-{index}" data-i18n>{escape(task.description)}</span></span>
-        <span class="route" id="route-{index}">
-          <span class="from"><span class="format-label" data-i18n>Input</span> {copy_text(task.input_label)}</span>
-          <span class="to"><span class="route-arrow" aria-hidden="true">↳</span><span class="format-label" data-i18n>Output</span> {copy_text(task.output_label)}</span>
-{'<span class="selected-conversions" hidden></span>' if routes else ""}
-        </span>
+      <summary aria-controls="detail-{index}" aria-describedby="state-{index}">
+        <svg class="icon task-symbol" aria-hidden="true"><use href="#icon-{icon}"/></svg>
+        <span class="task-label"><strong id="title-{index}" data-i18n>{escape(task.title)}</strong></span>
+        <svg class="icon chevron" aria-hidden="true"><use href="#icon-next"/></svg>
+      </summary>
+      <div class="task-details" id="detail-{index}">
+        <h2 class="detail-title" tabindex="-1" data-i18n>{escape(task.title)}</h2>
         <span class="status status-{badge_class}" id="state-{index}">
           <span class="status-dot" aria-hidden="true"></span>{copy_text(badge)}</span>
-        <span class="chevron" aria-hidden="true"></span>{hint}
-      </summary>
-      <div class="task-details">
+{hint}
+        <p class="description" data-i18n>{escape(task.description)}</p>
+{modes if mode_setup else ""}
+{example or formats}
         <dl class="identity"><div><dt data-i18n>Agent tool</dt><dd><code>{escape(task.name)}</code></dd></div>
           <div><dt data-i18n>Plug-in</dt><dd><code>{escape(entry.provider.id)}</code></dd></div></dl>
 {conversion_list(routes)}
 {video_site_list(entry)}
-{mode_list(entry)}
+{"" if mode_setup else modes}
         <h3 data-i18n>Parameters</h3><dl class="parameters">{parameters}</dl>
+{formats if example else ""}
       </div>
     </details>"""
 
 
 def render(registry, *, preview=False):
-    counts = Counter()
+    installed_kinds = set()
     rows = []
     for index, entry in enumerate(registry.rows):
         routes = entry.public().get("routes", [])
@@ -258,21 +344,14 @@ def render(registry, *, preview=False):
         else:
             present = {KIND_BY_EXTENSION.get(ext.lower(), "other") for ext in inputs}
             kinds = [kind for kind in INPUT_LABELS if kind in present]
-        counts.update(kinds)
+        installed_kinds.update(kinds)
         rows.append(task_html(entry, index, kinds, inputs, outputs, routes))
 
     total = len(rows)
     ready = sum(row.state == "Ready" for row in registry.rows)
-    filters = [("all", "All tasks", total)]
+    filters = [("all", "All input types")]
     filters.extend(
-        (kind, label, counts[kind])
-        for kind, label in INPUT_LABELS.items()
-        if counts[kind]
-    )
-    buttons = "".join(
-        f'<button type="button" data-kind="{kind}" aria-pressed="{str(kind == "all").lower()}">'
-        f'{glyph(kind)}{copy_text(label)}<span class="nav-count" data-count="{count}">{count}</span></button>'
-        for kind, label, count in filters
+        (kind, label) for kind, label in INPUT_LABELS.items() if kind in installed_kinds
     )
     issues = ""
     if registry.issues:
@@ -281,11 +360,10 @@ def render(registry, *, preview=False):
             for issue in registry.issues
         )
         issues = f'<section class="issues" aria-labelledby="issues-title"><h2 id="issues-title" data-i18n>Plug-in issues</h2><ul>{notices}</ul></section>'
-    assets = files("a_toolbox").joinpath("assets")
-    template = Template(assets.joinpath("catalog.html").read_text(encoding="utf-8"))
+    template = Template(ASSETS.joinpath("catalog.html").read_text(encoding="utf-8"))
     translations = {
         code: json.loads(
-            assets.joinpath("locales", code + ".json").read_text(encoding="utf-8")
+            ASSETS.joinpath("locales", code + ".json").read_text(encoding="utf-8")
         )
         for code in LANGUAGES
         if code != "en"
@@ -298,8 +376,9 @@ def render(registry, *, preview=False):
             f"{escape(checked.strftime('%d %b %Y, %H:%M %z'))}</time>"
         )
     return template.substitute(
-        styles=assets.joinpath("catalog.css").read_text(encoding="utf-8"),
-        script=assets.joinpath("catalog.js").read_text(encoding="utf-8"),
+        styles=ASSETS.joinpath("catalog.css").read_text(encoding="utf-8"),
+        icons=ASSETS.joinpath("catalog-icons.svg").read_text(encoding="utf-8"),
+        script=ASSETS.joinpath("catalog.js").read_text(encoding="utf-8"),
         translations=json.dumps(
             translations, ensure_ascii=False, separators=(",", ":")
         ).replace("<", r"\u003c"),
@@ -308,18 +387,16 @@ def render(registry, *, preview=False):
             for code, label in LANGUAGES.items()
         ),
         rows="\n".join(rows),
-        buttons=buttons,
         total=total,
         ready=ready,
-        readiness_class="all-ready" if total and ready == total else "partial",
         result_count=f"{total} {'task' if total == 1 else 'tasks'}",
         list_hidden="" if total else " hidden",
         no_tasks=""
         if total
         else '<p class="unregistered" data-i18n>No tasks are registered.</p>',
         kind_options="".join(
-            f'<option value="{kind}" data-i18n>{"All input types" if kind == "all" else label}</option>'
-            for kind, label, _ in filters
+            f'<option value="{kind}" data-i18n>{label}</option>'
+            for kind, label in filters
         ),
         status_options="".join(
             f'<option value="{escape(state)}" data-i18n>{escape(state)}</option>'

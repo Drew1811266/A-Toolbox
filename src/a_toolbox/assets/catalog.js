@@ -7,9 +7,9 @@
   const reset = document.getElementById("reset");
   const list = document.getElementById("task-list");
   const count = document.getElementById("result-count");
-  const heading = document.getElementById("group-title");
   const empty = document.getElementById("no-match");
-  const buttons = Array.from(document.querySelectorAll("button[data-kind]"));
+  const inspector = document.getElementById("task-inspector");
+  const desktop = matchMedia("(min-width: 56rem)");
   // Fold Latin accents for search while keeping voiced kana and composing Hangul.
   const fold = text => text.normalize("NFKD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1")
     .normalize("NFC").replace(/[‘’]/g, "'").toLowerCase().trim();
@@ -25,7 +25,7 @@
     source: element.dataset.key || element.textContent,
     values: element.dataset.values ? JSON.parse(element.dataset.values) : null
   }));
-  const attributes = [["[data-i18n-aria]", "aria-label"], ["[data-i18n-placeholder]", "placeholder"]]
+  const attributes = [["[data-i18n-aria]", "aria-label"], ["[data-i18n-placeholder]", "placeholder"], ["[data-i18n-alt]", "alt"]]
     .flatMap(([selector, attribute]) => Array.from(document.querySelectorAll(selector), element =>
       [element, attribute, element.getAttribute(attribute)]));
   let locale = "en";
@@ -50,7 +50,7 @@
     const {operation, inputs, outputs, kinds, state} = element.dataset;
     const groups = kinds.split(" ");
     const labels = [
-      ...Array.from(element.querySelectorAll(".task-label [data-i18n], .route [data-i18n]"), label => label.textContent),
+      ...Array.from(element.querySelectorAll(".task-label strong, .description, .from > span, .to > span"), label => label.textContent),
       ...groups.map(kind => kindLabels.get(kind))
     ];
     const terms = new Set([operation, inputs, outputs, kinds]);
@@ -64,8 +64,57 @@
       terms.add(route.routeSource);
       terms.add(route.routeTarget);
     }
-    return {element, state, routes, kinds: groups, inputs: inputs.split(" "), text: fold([...terms].join(" "))};
+    return {
+      element, state, routes, kinds: groups, inputs: inputs.split(" "), text: fold([...terms].join(" ")),
+      summary: element.querySelector("summary"), body: element.querySelector(".task-details"),
+      example: element.querySelector(".example")
+    };
   });
+  let selected = desktop.matches ? tasks.find(task =>
+    task.element.dataset.operation === "image_remove_background" && task.state === "Ready") : null;
+
+  function selectTask(next) {
+    const changed = next !== selected;
+    if (selected && selected !== next) {
+      selected.element.append(selected.body);
+      selected.element.open = false;
+      selected.summary.setAttribute("aria-expanded", "false");
+    }
+    selected = next;
+    if (next) {
+      const parent = desktop.matches ? inspector : next.element;
+      if (next.body.parentElement !== parent) parent.append(next.body);
+      if (next.example) {
+        const description = next.body.querySelector(".description");
+        const anchor = desktop.matches
+          ? next.body.querySelector(".remedy") || next.body.querySelector(".status")
+          : next.body.querySelector(".identity");
+        if (anchor.nextElementSibling !== description) anchor.after(description);
+      }
+      next.element.open = true;
+      next.summary.setAttribute("aria-expanded", "true");
+    }
+    inspector.hidden = !desktop.matches || !next;
+    if (changed && !inspector.hidden && inspector.getBoundingClientRect().top < 0) {
+      inspector.scrollIntoView({block: "start"});
+    }
+  }
+
+  for (const task of tasks) {
+    task.summary.setAttribute("aria-expanded", "false");
+    task.summary.addEventListener("click", event => {
+      event.preventDefault();
+      const closing = !desktop.matches && selected === task;
+      selectTask(closing ? null : task);
+      if (closing) task.summary.focus({preventScroll: true});
+      if (desktop.matches && event.detail === 0) task.body.querySelector(".detail-title").focus();
+    });
+    // Browser Find and assistive technology can open a disclosure directly.
+    task.element.addEventListener("toggle", () => {
+      if (task.element.open && !task.element.hidden && selected !== task) selectTask(task);
+      else if (!task.element.open && selected === task) selectTask(desktop.matches ? task : null);
+    });
+  }
   const toolNames = new Set(tasks.map(task => fold(task.element.dataset.operation)));
   const extensions = new Set(tasks.flatMap(task => [...task.inputs, ...task.element.dataset.outputs.split(" ")]));
   const formats = new Set([...extensions].filter(Boolean));
@@ -84,8 +133,7 @@
         || !formatWords.every(word => tokens.includes(word)));
       if (!route.row.hidden) matches.push(route);
     }
-    const summary = task.element.querySelector("summary");
-    const remedy = summary.querySelector(".remedy");
+    const remedy = task.body.querySelector(".remedy");
     const generalHint = remedy.querySelector("[data-i18n]");
     const selectedHint = remedy.querySelector(".selected-hint");
     const hints = new Set(matches.map(route => route.hint?.textContent || ""));
@@ -94,15 +142,15 @@
     selectedHint.hidden = !selectedHint.textContent;
     if (generalHint) generalHint.hidden = specific;
     remedy.hidden = selectedHint.hidden && (!generalHint || generalHint.hidden);
-    const selected = summary.querySelector(".selected-conversions");
+    const selected = task.body.querySelector(".selected-conversions");
     const mixed = new Set(matches.map(route => route.state)).size > 1;
     selected.hidden = !(suffix || formatWords.length || state || mixed);
-    for (const label of summary.querySelectorAll(".from, .to")) label.hidden = !selected.hidden;
+    for (const label of task.body.querySelectorAll(".from, .to")) label.hidden = !selected.hidden;
     selected.textContent = matches.map(r => r.routeSource.toUpperCase() + " → " + r.routeTarget.toUpperCase()
       + (mixed ? " (" + translate(r.state) + ")" : "")).join(" · ");
     const displayed = matches.find(r => r.state === "Ready") || matches[0];
     if (displayed) {
-      const badge = summary.querySelector(".status");
+      const badge = task.body.querySelector(".status");
       badge.className = "status status-" + (mixed ? "setup" : displayed.statusClass);
       badge.querySelector("[data-i18n]").textContent = mixed ? format("{ready} of {total} ready", {
         ready: numbers.format(matches.filter(route => route.state === "Ready").length), total: numbers.format(matches.length)
@@ -132,10 +180,8 @@
       if (matches) visible += 1;
     }
 
-    for (const button of buttons) {
-      button.setAttribute("aria-pressed", String(button.dataset.kind === kind));
-    }
-    heading.textContent = kind === "all" ? translate("All tasks") : fileType.selectedOptions[0].text;
+    const next = selected && !selected.element.hidden ? selected : null;
+    selectTask(next || (desktop.matches ? tasks.find(task => !task.element.hidden) : null));
     const countMessage = plurals.select(visible) === "one" ? "{count} task" : "{count} tasks";
     count.textContent = format(countMessage, {count: numbers.format(visible)});
     list.hidden = visible === 0;
@@ -157,9 +203,6 @@
     }
     for (const [element, attribute, source] of attributes) {
       element.setAttribute(attribute, translate(source));
-    }
-    for (const badge of document.querySelectorAll(".nav-count")) {
-      badge.textContent = numbers.format(Number(badge.dataset.count));
     }
     const ready = document.querySelector(".readiness").dataset.ready;
     document.getElementById("readiness-text").textContent = format("{ready} of {total} ready", {
@@ -196,12 +239,7 @@
     if (settings.open && !settings.contains(event.target)) settings.open = false;
   });
 
-  for (const button of buttons) {
-    button.addEventListener("click", () => {
-      fileType.value = button.dataset.kind;
-      update();
-    });
-  }
+  desktop.addEventListener("change", update);
   search.addEventListener("input", update);
   fileType.addEventListener("change", update);
   availability.addEventListener("change", update);
@@ -216,5 +254,6 @@
   let savedLanguage;
   try { savedLanguage = localStorage.getItem(storageKey); } catch { /* Local file storage can be disabled. */ }
   applyLanguage(savedLanguage);
+  document.documentElement.classList.add("enhanced");
   document.querySelectorAll("[data-enhance]").forEach(element => { element.hidden = false; });
 })();

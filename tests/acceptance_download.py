@@ -59,7 +59,12 @@ async def check_catalog(path, browser, selected):
                     assert await card.is_visible()
                     if await card.get_attribute("open") is None:
                         await card.locator("summary").click()
-                    entry = card.locator(f'li[data-video-site="{site["id"]}"]')
+                    detail = await card.locator("summary").get_attribute(
+                        "aria-controls"
+                    )
+                    entry = page.locator(
+                        f'#{detail} li[data-video-site="{site["id"]}"]'
+                    )
                     assert (
                         await entry.is_visible()
                         and await entry.locator('[lang="en"]').count() == 0

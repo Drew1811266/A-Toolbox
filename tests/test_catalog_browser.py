@@ -75,6 +75,7 @@ def check_browser(tmp_path):
                 "--disable-gpu",
                 "--no-first-run",
                 "--disable-background-networking",
+                "--window-size=1440,1024",
                 f"--user-data-dir={tmp_path / 'profile'}",
                 "--dump-dom",
                 path.as_uri(),
@@ -159,6 +160,7 @@ def test_html_animation_search_and_setup_in_each_language(
         };
         const task = document.querySelector('[data-operation="html_render_video"]');
         if (!task) throw Error("The HTML renderer is missing from the library");
+        const detail = document.getElementById(task.querySelector("summary").getAttribute("aria-controls"));
         change("file-type", "text");
         change("availability", "Ready");
         if (!task.hidden) throw Error("Missing dependency reported as ready");
@@ -169,7 +171,7 @@ def test_html_animation_search_and_setup_in_each_language(
           if (visible.length !== 1 || visible[0] !== task) throw Error("Input lookup: " + name);
         }
         task.querySelector("summary").click();
-        const params = Array.from(task.querySelectorAll(".parameters dt code"), el => el.textContent);
+        const params = Array.from(detail.querySelectorAll(".parameters dt code"), el => el.textContent);
         for (const name of ["path", "duration_ms", "fps", "width", "height", "assets"]) {
           if (!params.includes(name)) throw Error("Missing agent parameter: " + name);
         }
@@ -181,12 +183,12 @@ def test_html_animation_search_and_setup_in_each_language(
         ]) {
           change("language", locale);
           change("task-search", query);
-          if (task.hidden || !task.querySelector(".description").innerText.includes(silent))
+          if (task.hidden || !detail.querySelector(".description").innerText.includes(silent))
             throw Error(locale + " local animation search or silent output description");
-          if (!task.querySelector(".from").innerText.includes("HTML") || !task.querySelector(".to").innerText.includes("MP4"))
+          if (!detail.querySelector(".from").innerText.includes("HTML") || !detail.querySelector(".to").innerText.includes("MP4"))
             throw Error(locale + " input and output labels");
-          const hint = task.querySelector(".remedy").innerText;
-          if (!hint.includes("Playwright") || task.querySelector('[data-i18n][lang="en"]'))
+          const hint = detail.querySelector(".remedy").innerText;
+          if (!hint.includes("Playwright") || detail.querySelector('[data-i18n][lang="en"]'))
             throw Error(locale + " untranslated task details or setup hint: " + hint);
           hints.add(hint);
         }
@@ -194,6 +196,33 @@ def test_html_animation_search_and_setup_in_each_language(
         document.documentElement.dataset.check = "passed";
       } catch (e) { document.documentElement.dataset.check = e.message; }
     """,
+    )
+
+
+def test_partial_pdf_readiness_precedes_the_example(check_browser):
+    provider = next(p for p in builtins() if p.id == "library")
+    pdf = next(t for t in provider.tasks if t.name == "document_extract")
+    row = Row(
+        provider,
+        pdf,
+        "Ready",
+        "",
+        mode_hints={"native": "", "ocr": "Install the ocr extra for scanned PDFs."},
+    )
+    check_browser(
+        render(SimpleNamespace(rows=[row], issues=[])),
+        """
+        try {
+          const selected = document.getElementById("task-inspector");
+          const native = selected.querySelector('[data-search-mode="native"]');
+          const ocr = selected.querySelector('[data-search-mode="ocr"]');
+          const example = selected.querySelector(".example");
+          if (!native.innerText.includes("Ready") || !ocr.innerText.includes("Needs setup") ||
+              !ocr.innerText.includes("ocr extra") || ocr.getBoundingClientRect().bottom > example.getBoundingClientRect().top)
+            throw Error("Native and OCR readiness must be visible before the example");
+          document.documentElement.dataset.check = "passed";
+        } catch (error) { document.documentElement.dataset.check = error.message; }
+        """,
     )
 
 
@@ -299,16 +328,17 @@ def test_filename_and_availability_filter_each_conversion_direction(check_browse
         """
       try {
         const task = document.querySelector('[data-operation="demo_convert"]');
+        const detail = document.getElementById(task.querySelector("summary").getAttribute("aria-controls"));
         const change = (id, value) => {
           const el = document.getElementById(id);
           el.value = value;
           el.dispatchEvent(new Event(id === "task-search" ? "input" : "change"));
         };
-        const pairs = () => [...task.querySelectorAll("[data-route-target]:not([hidden])")]
+        const pairs = () => [...detail.querySelectorAll("[data-route-target]:not([hidden])")]
           .map(e => e.dataset.routeSource + "/" + e.dataset.routeTarget).sort().join(",");
         change("task-search", "icons/new logo.png");
         if (task.hidden || pairs() !== "png/jpeg,png/webp") throw Error("PNG targets: " + pairs());
-        if (!task.querySelector("summary .status").textContent.includes("1 of 2 ready"))
+        if (!detail.querySelector(".status").textContent.includes("1 of 2 ready"))
           throw Error("Partial availability hidden");
         change("task-search", "webp");
         change("availability", "Ready");
@@ -316,11 +346,10 @@ def test_filename_and_availability_filter_each_conversion_direction(check_browse
         change("task-search", "icons/new logo.png");
         change("availability", "Needs setup");
         if (task.hidden || pairs() !== "png/webp") throw Error("Unavailable direction missing");
-        task.open = true;
-        if (!task.innerText.includes("webp.encoder")) throw Error("Missing setup hint");
-        if (!task.querySelector(".parameters").innerText.includes("jpeg, png")) throw Error("Missing ready format choices");
+        if (!task.open || !detail.innerText.includes("webp.encoder")) throw Error("Missing setup hint");
+        if (!detail.querySelector(".parameters").innerText.includes("jpeg, png")) throw Error("Missing ready format choices");
         change("language", "ja");
-        if (!task.querySelector("summary .status").textContent.includes("要設定"))
+        if (!detail.querySelector(".status").textContent.includes("要設定"))
           throw Error("Wrong localized direction status");
         change("task-search", "photos/test.JPG");
         if (!task.hidden) throw Error("An unrelated direction matched Needs setup");
@@ -347,12 +376,13 @@ def test_filename_shows_only_the_matching_audio_setup_hint_in_each_language(
         """
       try {
         const task = document.querySelector('[data-operation="audio_convert"]');
+        const detail = document.getElementById(task.querySelector("summary").getAttribute("aria-controls"));
         const change = (id, value) => {
           const el = document.getElementById(id);
           el.value = value;
           el.dispatchEvent(new Event(id === "task-search" ? "input" : "change"));
         };
-        const remedy = () => task.querySelector("summary .remedy").innerText.trim();
+        const remedy = () => detail.querySelector(".remedy").innerText.trim();
         const general = new Set(), specific = new Set();
         for (const locale of ["en", "zh-Hans", "es", "fr", "ja", "ko"]) {
           change("language", locale);

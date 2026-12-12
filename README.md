@@ -56,20 +56,22 @@ uv run --no-sync a-toolbox tasks
 
 The second command checks this installation and opens the **Task library** in your browser. Choose an input type, filter by availability, or search by task, format or MCP tool name. Choose **Web links** or search for `YouTube` to find the downloader. Search for `interview.mp4` to see tasks that accept MP4 files. Searching for `MP4` also includes tasks that produce them.
 
-Expand a task to see its exact tool name, plug-in, and parameters. Each conversion direction shows its readiness, input restrictions and expected losses. A filename search narrows the list to targets for that input. Setup instructions appear beside directions that need them. The page works offline, including with an empty asset folder. Rerun `tasks` after installing a plug-in or model to refresh the snapshot. Use `tasks --no-open` to print its path or `status` to print the registry as JSON. [Open an example library](docs/design/supported-tasks.html)
+Select a task to see its details beside the results. On a phone, tap a task to expand it in place. Background removal shows a photo and its transparent cutout. PDF extraction shows the source text beside its page and line citations. Each task lists its exact MCP name, plug-in and parameters. A filename search narrows conversion directions to the matching input and shows their readiness, restrictions and expected losses.
+
+The library and its examples work offline, including with an empty asset folder. Settings shows when availability was checked. Rerun `tasks` after installing a plug-in or model to refresh it. Use `tasks --no-open` to print the page path or `status` to print the registry as JSON. [Example library](docs/design/supported-tasks.html) · [Desktop view](docs/design/task-library-desktop.png) · [Phone view](docs/design/task-library-phone.png)
 
 Pillow supplies image resizing and conversion. Audio and video processing need matching local FFmpeg and ffprobe executables with the listed codecs. Narration uses its own local CPU runtime. Document export needs LibreOffice Writer and the Python documents extra. You can start with just `uv sync --locked --extra image` and add engines later. [Compatibility record](docs/evaluation/compatibility.md) · [FFmpeg downloads](https://ffmpeg.org/download.html) · [LibreOffice downloads](https://www.libreoffice.org/download/download-libreoffice/)
 
 For a downloaded release wheel, activate a Python virtual environment and run these commands from the wheel’s directory. The catalog opens for the selected asset workspace. An offline installation can add `--no-index --find-links /path/to/wheelhouse` to the install command when the dependency wheels are available locally.
 
 ```sh
-python -m pip install "./a_toolbox-0.8.0-py3-none-any.whl[image,documents]"
+python -m pip install "./a_toolbox-0.9.0-py3-none-any.whl[image,documents]"
 python -m a_toolbox tasks --workspace /path/to/assets
 ```
 
 ### Choose the display language
 
-Open **Settings → Language** beside the globe in the Task library. Choose **English** (the default), **简体中文**, **Español**, **Français**, **日本語**, or **한국어**. All six languages work offline. The choice applies immediately and is remembered for this library in the same browser when it allows local storage.
+Open **Settings → Language** in the upper-right corner of the Task library. Choose **English** (the default), **简体中文**, **Español**, **Français**, **日本語**, or **한국어**. Switching languages preserves your search, filters and selected task. All six languages work offline. The choice is remembered for this library in the same browser when it allows local storage.
 
 You can search in any supported language, regardless of which one is displayed. For example, `字幕`, `자막`, `subtítulos`, and `sous-titres` all find the subtitle generator. Commands, tool names, and parameter values can be copied exactly as shown. A plug-in with no translation displays its original text. [Contribute a translation](docs/translations.md)
 
